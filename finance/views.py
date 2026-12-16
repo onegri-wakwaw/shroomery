@@ -20,12 +20,14 @@ from tenancy.view_modules.access import tenant_required, tenant_role_required
 from .forms import AccountForm, JournalForm, OpeningForm, ReverseForm
 from .models import (
     Account,
+    FinanceAuditLog,
     JournalEntry,
     JournalLine,
     OpeningBalanceBatch,
 )
 from .reports import account_balances, balance_sheet, income_statement, ledger, trial_balance
 from .services import (
+    _log,
     approve_opening_batch,
     create_journal,
     create_opening_batch,
@@ -211,9 +213,28 @@ def account_edit(request, account_id):
     if not account.is_postable:
         messages.error(request, "Akun header tidak dapat diubah dari layar ini.")
         return redirect("finance-accounts")
+    # Snapshot sebelum form dibuat: validasi ModelForm (_post_clean) dapat
+    # memodifikasi instance, jadi nilai lama harus diambil lebih dulu.
+    before = {
+        "name": account.name,
+        "report_group": account.report_group,
+        "is_active": account.is_active,
+    }
     form = AccountForm(request.POST or None, instance=account)
     if request.method == "POST" and form.is_valid():
         form.save()
+        account.refresh_from_db()
+        # Setiap perubahan COA wajib terekam (DESAIN-KEUANGAN 2.10); perubahan
+        # report_group bisa memindahkan baris laporan historis.
+        _log(
+            request.tenant, request.user, FinanceAuditLog.Action.UPDATE, account,
+            before=before,
+            after={
+                "name": account.name,
+                "report_group": account.report_group,
+                "is_active": account.is_active,
+            },
+        )
         messages.success(request, f"Akun {account.code} diperbarui.")
         return redirect("finance-accounts")
     return render(request, "tenancy/form_page.html", {

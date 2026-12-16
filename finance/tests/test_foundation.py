@@ -181,6 +181,21 @@ class FinancePostingTests(FinanceFoundationTestCase):
         self.assertEqual(entry.total_debit, Decimal("1000.00"))
         self.assertEqual(entry.total_credit, Decimal("1000.00"))
 
+    def test_superuser_without_membership_can_post(self):
+        from finance.api import _is_owner
+
+        superuser = get_user_model().objects.create_superuser(
+            "platform-posting", "platform-posting@example.test", "SecurePass123!",
+        )
+        self.assertTrue(_is_owner(self.tenant, superuser))
+        self.assertFalse(_is_owner(self.tenant, self.admin))
+        entry = self._journal(user=self.admin)
+        self.assertEqual(entry.status, JournalEntry.Status.DRAFT)
+        post_journal(entry, user=superuser)
+        entry.refresh_from_db()
+        self.assertEqual(entry.status, JournalEntry.Status.POSTED)
+        self.assertEqual(entry.posted_by, superuser)
+
     def test_unbalanced_journal_is_rejected(self):
         with self.assertRaises(ValidationError):
             create_journal(

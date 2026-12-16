@@ -97,8 +97,14 @@ DOC_PREFIX = {
 
 
 def require_owner(tenant, user):
-    """Aksi finance yang sensitif hanya untuk owner tenant."""
+    """Aksi finance yang sensitif hanya untuk owner tenant.
+
+    Superuser platform ikut diterima agar konsisten dengan ``views._is_owner``
+    dan ``api._is_owner`` yang sudah memperlakukan superuser sebagai owner.
+    """
     if user is None:
+        return
+    if getattr(user, "is_superuser", False):
         return
     from tenancy.models import Membership
 
@@ -460,26 +466,32 @@ def create_journal(
         opening = OpeningBalanceBatch.objects.filter(tenant=tenant).first()
         if opening is not None and opening.status != OpeningBalanceBatch.Status.LOCKED:
             raise ValidationError("Saldo awal harus disetujui, diposting, dan dikunci sebelum jurnal operasional.")
-    if source_key:
+    def _reconcile_existing():
         existing = JournalEntry.objects.filter(tenant=tenant, source_key=source_key).prefetch_related("lines").first()
+        if existing is None:
+            return None
+        if not _entry_matches(
+            existing,
+            entry_type=entry_type,
+            date_value=date_value,
+            description=description,
+            source_module=source_module,
+            source_type=source_type,
+            source_id=source_id,
+            party_type=party_type,
+            party_id=party_id,
+            party_name=party_name,
+            source_period=source_period,
+            lines=normalized,
+        ):
+            raise ValidationError("source_key sudah dipakai dengan payload berbeda.")
+        if requested_status == JournalEntry.Status.POSTED and existing.status == JournalEntry.Status.DRAFT:
+            post_journal(existing, user=user)
+        return existing
+
+    if source_key:
+        existing = _reconcile_existing()
         if existing is not None:
-            if not _entry_matches(
-                existing,
-                entry_type=entry_type,
-                date_value=date_value,
-                description=description,
-                source_module=source_module,
-                source_type=source_type,
-                source_id=source_id,
-                party_type=party_type,
-                party_id=party_id,
-                party_name=party_name,
-                source_period=source_period,
-                lines=normalized,
-            ):
-                raise ValidationError("source_key sudah dipakai dengan payload berbeda.")
-            if requested_status == JournalEntry.Status.POSTED and existing.status == JournalEntry.Status.DRAFT:
-                post_journal(existing, user=user)
             return existing
     if period is None:
         period = get_open_period(tenant, date_value)
@@ -488,29 +500,40 @@ def create_journal(
             raise ValidationError("Periode harus berasal dari tenant yang sama.")
         if period.period.year != date_value.year or period.period.month != date_value.month:
             raise ValidationError("Tanggal jurnal harus berada di periode yang sama.")
-    entry = JournalEntry(
-        tenant=tenant,
-        number=next_document_number(tenant, "journal", date_value.year),
-        date=date_value,
-        period=period,
-        description=description,
-        entry_type=entry_type,
-        source_module=source_module,
-        source_type=source_type,
-        source_id=source_id,
-        source_key=source_key,
-        source_period=source_period,
-        party_type=party_type,
-        party_id=party_id,
-        party_name=party_name,
-        created_by=user,
-    )
-    entry.full_clean()
-    entry.save()
-    for line in normalized:
-        journal_line = JournalLine(entry=entry, **line)
-        journal_line.full_clean()
-        journal_line.save()
+    try:
+        # Savepoint: bila insert gagal karena balapan source_key, hanya
+        # savepoint ini yang rollback dan transaksi induk tetap dipakai.
+        with transaction.atomic():
+            entry = JournalEntry(
+                tenant=tenant,
+                number=next_document_number(tenant, "journal", date_value.year),
+                date=date_value,
+                period=period,
+                description=description,
+                entry_type=entry_type,
+                source_module=source_module,
+                source_type=source_type,
+                source_id=source_id,
+                source_key=source_key,
+                source_period=source_period,
+                party_type=party_type,
+                party_id=party_id,
+                party_name=party_name,
+                created_by=user,
+            )
+            entry.full_clean()
+            entry.save()
+            for line in normalized:
+                journal_line = JournalLine(entry=entry, **line)
+                journal_line.full_clean()
+                journal_line.save()
+    except IntegrityError:
+        # Request lain membuat jurnal dengan source_key sama lebih dulu;
+        # samakan hasil lewat jalur idempoten, bukan IntegrityError mentah.
+        existing = _reconcile_existing() if source_key else None
+        if existing is None:
+            raise
+        return existing
     if requested_status == JournalEntry.Status.POSTED:
         post_journal(entry, user=user)
         entry.refresh_from_db()
@@ -623,6 +646,11 @@ def close_period(period, *, user=None):
 @transaction.atomic
 def set_mapping(tenant, key, account, *, effective_from, user=None, effective_to=None):
     require_owner(tenant, user)
+    # Kunci baris tenant agar dua perubahan mapping bersamaan untuk kunci
+    # yang sama tidak saling melewati validasi tumpang tindih.
+    from tenancy.models import Tenant
+
+    Tenant.objects.select_for_update(of=("self",)).get(pk=tenant.pk)
     current = AccountMapping.objects.filter(tenant=tenant, key=key, effective_to__isnull=True).order_by("-effective_from").first()
     if current is not None and current.effective_from < effective_from:
         current.effective_to = effective_from - timedelta(days=1)
