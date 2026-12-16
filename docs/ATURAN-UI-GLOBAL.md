@@ -181,7 +181,10 @@ memakai lavender/ungu untuk aksen antarmuka. Satu sumber nilai:
 
 - Token CSS: `tenancy/static/tenancy/input.css`, blok `@layer base :root`
   (kanal RGB terpisah).
-- Pemetaan Tailwind: `tailwind.config.js`, kunci warna di `theme.extend.colors`.
+- Pemetaan Tailwind (v4, CSS-first): `tenancy/static/tenancy/input.css`,
+  blok `@theme` (`--color-*`). `tailwind.config.js` tidak lagi dipakai;
+  mode gelap berbasis kelas diatur `@custom-variant dark`, pemindaian
+  sumber lewat `@source`.
 - Nilai lampau yang sempat ditulis langsung sebagai `[#hex]` di
   `tenancy/templates/tenancy/public/landing.html` sudah dimigrasikan ke token ini.
 
