@@ -16,7 +16,8 @@ from ..domain.portal.accounts import (
     restore_portal_access,
     revoke_portal_access,
 )
-from ..models import Membership, PortalTenantAccess
+from ..domain.sales.mushroom_sales import invoice_balance
+from ..models import Membership, MushroomInvoice, PortalTenantAccess
 from ..services import feature_enabled
 from .access import tenant_required
 
@@ -91,12 +92,18 @@ def portal_management(request):
         row for row in accesses
         if row.status in {PortalTenantAccess.Status.REJECTED, PortalTenantAccess.Status.REVOKED}
     ]
+    portal_invoices = [
+        {"invoice": invoice, "balance": invoice_balance(invoice)}
+        for invoice in MushroomInvoice.objects.filter(
+            tenant=tenant, source=MushroomInvoice.Source.PORTAL,
+        ).select_related("customer__customer").order_by("-invoice_date", "-id")
+    ]
     return render(request, "tenancy/portal/management.html", {
         "page_title": "Portal Pelanggan",
         "breadcrumbs": ["Portal Pelanggan"],
         "pending_accesses": pending,
         "approved_accesses": approved,
         "inactive_accesses": inactive,
-        "access_total": len(accesses),
+        "portal_invoices": portal_invoices,
         "can_manage": can_manage,
     })

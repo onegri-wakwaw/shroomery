@@ -478,6 +478,20 @@ menolak akun staf) sehingga portal tidak pernah bercampur dengan workspace.
 Profil `Customer` hanya dipakai ulang bila namanya sama, supaya email tanpa
 verifikasi tidak bisa mengambil alih profil pelanggan lain.
 
+Implementasi **PR-2** (2026-12-17): model `PortalNotification` (tenant, customer,
+jenis notifikasi, judul, isi, panen/jenis/kg, tagihan) dengan migrasi
+`tenancy/0061`, plus kolom `MushroomInvoice.source` (`tenant`/`portal`) dan
+`MushroomInvoice.payment_method` (`transfer`/`cod`). Notifikasi panen dibuat
+otomatis di `create_harvest` untuk pelanggan yang aksesnya sudah disetujui dan
+fitur `portal-customer` aktif; keputusan akses dan tagihan terbit juga
+mengirim notifikasi. Halaman portal `/portal/stok/` menampilkan kg tersedia per
+jenis (agregat lot) dengan form pembelian di modal 900 px: alokasi lot **FIFO**
+(panen terlama lebih dulu), snapshot harga (harga khusus pelanggan bila ada)
+dan HPP lot, tagihan terbit sebagai `source=portal`, dan jurnal **draft**
+karena pelakunya bukan owner tenant (owner mem-posting di halaman Keuangan).
+Tagihan portal sudah turunkan stok saat terbit (tanpa reservasi) dan belum
+bisa dibayar dari sisi pelanggan — unggah bukti transfer + COD adalah PR-3.
+
 ## 9. Admin platform dan URL nyata
 
 | Halaman | URL | Akses |
@@ -503,6 +517,9 @@ verifikasi tidak bisa mengambil alih profil pelanggan lain.
 | Pelanggan | `/customers/` | anggota tenant |
 | Portal Pelanggan (publik) | `/portal/`, `/portal/register/`, `/portal/login/` | tamu |
 | Portal Pelanggan (beranda) | `/portal/beranda/`, `/portal/tenant/pilih/` | pelanggan portal |
+| Portal Pelanggan (stok & pembelian) | `/portal/stok/` | pelanggan portal + akses approved |
+| Portal Pelanggan (tagihan) | `/portal/tagihan/`, `/portal/tagihan/<id>/` | pemilik tagihan |
+| Portal Pelanggan (notifikasi) | `/portal/notifikasi/` | pelanggan portal + akses approved |
 | Keluar portal | `/portal/logout/` (POST) | pelanggan portal |
 | Kelola Portal Pelanggan | `/portal-pelanggan/` | owner/admin/manager, fitur `portal-customer` |
 | Produksi baglog | `/production/baglog/{mixing,logging,sterilization,inoculation}/` | sesuai fitur |

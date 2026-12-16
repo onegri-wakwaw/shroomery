@@ -36,8 +36,36 @@
       </a>
       <nav class="ml-auto flex items-center gap-1 text-sm">
         <a href="{% url 'portal-home' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-home' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Beranda</a>
+        {% if tenant %}
+        <a href="{% url 'portal-stock' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-stock' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Stok</a>
+        <a href="{% url 'portal-invoices' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-invoices' or request.resolver_match.url_name == 'portal-invoice-detail' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Tagihan</a>
+        {% endif %}
         <a href="{% url 'portal-tenant-picker' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-tenant-picker' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Tenant</a>
       </nav>
+      {% if tenant %}
+      <div class="relative" x-data="{open:false}">
+        <button @click="open=!open" @click.outside="open=false" class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold hover:bg-surface-muted" aria-haspopup="true" :aria-expanded="open">
+          <span class="max-w-32 truncate">{{ tenant.name }}</span>
+          <span class="text-fg-subtle">{% include 'tenancy/partials/icon.html' with name='chevron-down' size='h-4 w-4' %}</span>
+        </button>
+        <div x-show="open" x-cloak x-transition class="absolute right-0 mt-2 w-64 overflow-hidden rounded-xl border border-line bg-surface-raised p-1 shadow-xl">
+          <div class="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-fg-subtle">Tenant yang disetujui</div>
+          {% for access in accesses %}
+            {% if access.status == 'approved' %}
+            <form method="post" action="{% url 'portal-tenant-picker' %}">{% csrf_token %}<input type="hidden" name="action" value="select_tenant"><input type="hidden" name="tenant_id" value="{{ access.tenant_id }}"><button type="submit" class="menu-item w-full {% if access.tenant_id == tenant.pk %}text-primary{% endif %}"><span class="menu-icon">{% include 'tenancy/partials/icon.html' with name='warehouse' size='h-4 w-4' %}</span><span class="truncate">{{ access.tenant.name }}</span></button></form>
+            {% endif %}
+          {% endfor %}
+          <div class="my-1 border-t border-line"></div>
+          <a href="{% url 'portal-tenant-picker' %}" class="menu-item w-full"><span class="menu-icon">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %}</span><span>Kelola akses tenant</span></a>
+        </div>
+      </div>
+      {% endif %}
+      {% if tenant %}
+      <a href="{% url 'portal-notifications' %}" class="icon-button relative" aria-label="Notifikasi{% if unread_count %} — {{ unread_count }} belum dibaca{% endif %}">
+        {% include 'tenancy/partials/icon.html' with name='bell' %}
+        {% if unread_count %}<span class="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">{{ unread_count }}</span>{% endif %}
+      </a>
+      {% endif %}
       <div class="relative" x-data="{open:false}">
         <button @click="open=!open" @click.outside="open=false" class="flex items-center gap-2 rounded-lg p-1.5 hover:bg-surface-muted">
           <span class="grid h-8 w-8 place-items-center rounded-full bg-primary-line text-xs font-bold text-primary">{{ request.user.get_full_name|default:request.user.username|slice:':1'|upper }}</span>

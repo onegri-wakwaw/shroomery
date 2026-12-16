@@ -102,17 +102,21 @@ dapat dimatikan per tenant.
 - Stok jamur, pesanan, invoice, bukti transfer, harga per pelanggan.
 - Isolasi dua lapis (tenant dan pelanggan); tanpa HPP/lot/reject/overhead.
 
-Status 2026-12-16: **draf desain disetujui owner** (`docs/DESAIN-PORTAL-PELANGGAN.md`)
+Status 2026-12-17: **draf desain disetujui owner** (`docs/DESAIN-PORTAL-PELANGGAN.md`)
 dan implementasi dimulai lewat 3 PR: PR-1 akun portal + persetujuan tenant +
 feature `portal-customer` (Premium) — **selesai**: `/portal/register/`,
 `/portal/login/`, pemilih tenant, halaman tenant `/portal-pelanggan/` dengan
 tab setujui/tolak/cabut/aktifkan; PR-2 notifikasi panen + stok per jenis +
-pembelian portal (tagihan langsung, alokasi FIFO); PR-3 bukti transfer + COD +
-histori transaksi. Keputusan owner: tidak ada model pesanan/approval pesanan —
-panen diposting → notifikasi in-app → pelanggan membeli langsung di portal;
-satu akun global per pelanggan, akses wajib disetujui tenant; transfer +
-bukti dan COD keduanya didukung; pelanggan hanya melihat kg tersedia per
-jenis.
+pembelian portal (tagihan langsung, alokasi FIFO) — **selesai**: model
+`PortalNotification` (migrasi `tenancy/0061`), notifikasi panen otomatis saat
+`create_harvest`, lonceng notifikasi + badge belum dibaca, halaman
+`/portal/stok/` dengan form pembelian modal 900 px, snapshot harga + HPP,
+tagihan `source=portal`, dan jurnal **draft** sampai owner mem-posting;
+PR-3 bukti transfer + COD + histori transaksi — belum. Keputusan owner: tidak
+ada model pesanan/approval pesanan — panen diposting → notifikasi in-app →
+pelanggan membeli langsung di portal; satu akun global per pelanggan, akses
+wajib disetujui tenant; transfer + bukti dan COD keduanya didukung; pelanggan
+hanya melihat kg tersedia per jenis.
 
 **Kriteria keluar:** pelanggan bisa memesan dan melihat riwayat tanpa data
 internal; 3–5 calon pengguna memintanya.

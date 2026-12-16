@@ -1,0 +1,70 @@
+{% extends 'portal/base.html' %}
+{% load number_format %}
+{% block title %}Detail tagihan · Portal Pelanggan Miselium{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <a href="{% url 'portal-invoices' %}" class="text-xs font-semibold text-primary hover:underline">← Kembali ke daftar tagihan</a>
+  <h1 class="mt-1 text-2xl font-bold tracking-tight">Tagihan {{ invoice.invoice_number }}</h1>
+  <p class="mt-1 text-sm text-fg-muted">{{ tenant.name }} · {{ invoice.invoice_date|date:"d M Y" }} · {{ invoice.get_payment_method_display }}</p>
+</div>
+
+<section class="grid gap-4 sm:grid-cols-3">
+  <article class="rounded-2xl border border-line bg-surface-raised p-4">
+    <p class="text-xs font-medium text-fg-muted">Total tagihan</p>
+    <p class="mt-2 text-2xl font-bold">{{ invoice.total|rupiah }}</p>
+    <p class="mt-1 text-xs text-fg-subtle">jumlah yang harus dibayar</p>
+  </article>
+  <article class="rounded-2xl border border-line bg-surface-raised p-4">
+    <p class="text-xs font-medium text-fg-muted">Sisa tagihan</p>
+    <p class="mt-2 text-2xl font-bold">{{ balance|rupiah }}</p>
+    <p class="mt-1 text-xs text-fg-subtle">belum dibayar</p>
+  </article>
+  <article class="rounded-2xl border border-line bg-surface-raised p-4">
+    <p class="text-xs font-medium text-fg-muted">Cara bayar</p>
+    <p class="mt-2 text-lg font-bold">{{ invoice.get_payment_method_display }}</p>
+    <p class="mt-1 text-xs text-fg-subtle">
+      {% if invoice.payment_method == 'transfer' %}Transfer bank.{% else %}Bayar saat jamur diterima.{% endif %}
+    </p>
+  </article>
+</section>
+
+<section class="mt-7">
+  <h2 class="mb-3 text-base font-bold">Rincian jamur</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Jenis jamur</th><th>Berat</th><th>Harga/kg</th><th class="text-right">Jumlah</th></tr></thead>
+      <tbody>
+        {% for line in lines %}
+          <tr>
+            <td class="font-semibold">{{ line.variety.name }}</td>
+            <td>{{ line.quantity_kg|angka_ringkas }} kg</td>
+            <td>{{ line.unit_price|rupiah }}</td>
+            <td class="text-right font-semibold">{{ line.line_total|rupiah }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if invoice.note %}<p class="mt-3 text-xs text-fg-muted">Catatan tenant: {{ invoice.note }}</p>{% endif %}
+</section>
+
+<section class="mt-7">
+  <h2 class="mb-3 text-base font-bold">Riwayat pembayaran</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Tanggal</th><th>Referensi</th><th class="text-right">Nominal</th></tr></thead>
+      <tbody>
+        {% for payment in invoice.payments.all %}
+          <tr>
+            <td>{{ payment.payment_date|date:"d M Y" }}</td>
+            <td>{{ payment.reference|default:"—" }}</td>
+            <td class="text-right font-semibold">{{ payment.amount|rupiah }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="3" class="py-8 text-center text-fg-subtle">Belum ada pembayaran tercatat.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

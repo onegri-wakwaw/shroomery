@@ -31,5 +31,6 @@ from .inventory import (
     MaterialPurchasePaymentForm,
 )
 from .portal import (
-    PortalAccessRequestForm, PortalLoginForm, PortalRegistrationForm,
+    PortalAccessRequestForm, PortalLoginForm, PortalPurchaseForm,
+    PortalRegistrationForm, kg_field_name,
 )

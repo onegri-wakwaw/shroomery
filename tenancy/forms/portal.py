@@ -1,4 +1,6 @@
-"""Form Portal Pelanggan: pendaftaran, login, dan permintaan akses tenant."""
+"""Form Portal Pelanggan: pendaftaran, login, permintaan akses, dan pembelian."""
+
+from decimal import Decimal
 
 from django import forms
 from django.contrib.auth import get_user_model
@@ -6,9 +8,19 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 
+from core.angka import format_angka
+
 from ..domain.portal.accounts import is_staff_user, portal_account_for_user
+from ..domain.portal.catalog import MIN_ORDER_KG
+from ..models import MushroomInvoice
 from ..security import LoginThrottleMixin
+from .angka import AngkaDecimalField, AngkaInput
 from .base import style_fields
+
+
+def kg_field_name(variety):
+    """Nama field kg untuk satu jenis jamur pada form pembelian portal."""
+    return f"kg_{variety.pk}"
 
 
 class PortalRegistrationForm(forms.Form):
@@ -101,3 +113,75 @@ class PortalAccessRequestForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         style_fields(self)
+
+
+class PortalPurchaseForm(forms.Form):
+    """Pembelian jamur di portal: kg per jenis + cara bayar.
+
+    Field kg dibuat mengikuti katalog stok yang tampil, sehingga pelanggan
+    hanya dapat memesan jenis yang memang tersedia. Validasi stok tetap
+    diulang di domain saat tagihan terbit.
+    """
+
+    def __init__(self, *args, stock_rows=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.stock_rows = list(stock_rows or [])
+        self.fields["payment_method"] = forms.ChoiceField(
+            label="Cara bayar",
+            choices=[
+                (
+                    MushroomInvoice.PaymentMethod.TRANSFER,
+                    "Transfer — unggah bukti setelah tagihan terbit",
+                ),
+                (MushroomInvoice.PaymentMethod.COD, "Bayar di tempat (COD)"),
+            ],
+            initial=MushroomInvoice.PaymentMethod.TRANSFER,
+            widget=forms.RadioSelect,
+        )
+        self.fields["note"] = forms.CharField(
+            required=False, max_length=240, label="Catatan untuk tenant",
+            widget=forms.Textarea(attrs={"rows": 2}),
+        )
+        for row in self.stock_rows:
+            key = kg_field_name(row["variety"])
+            self.fields[key] = AngkaDecimalField(
+                required=False,
+                label=f"Kg {row['variety'].name}",
+                max_digits=15,
+                decimal_places=4,
+                widget=AngkaInput(preset="qty", attrs={"placeholder": "0"}),
+            )
+        style_fields(self)
+        self.fields["payment_method"].widget.attrs["class"] = "accent-brand-600"
+
+    def clean(self):
+        cleaned = super().clean()
+        quantities = {}
+        for row in self.stock_rows:
+            key = kg_field_name(row["variety"])
+            value = cleaned.get(key)
+            if value in (None, ""):
+                continue
+            value = Decimal(value)
+            if value < MIN_ORDER_KG:
+                self.add_error(
+                    key,
+                    f"Pembelian minimum {row['variety'].name} adalah "
+                    f"{format_angka(MIN_ORDER_KG)} kg.",
+                )
+                continue
+            if value > Decimal(row["available_kg"]):
+                self.add_error(
+                    key,
+                    f"Stok {row['variety'].name} hanya "
+                    f"{format_angka(row['available_kg'])} kg.",
+                )
+                continue
+            if not row["can_order"]:
+                self.add_error(key, f"Harga {row['variety'].name} belum diatur tenant.")
+                continue
+            quantities[row["variety"].pk] = value
+        if not quantities and not self.errors:
+            raise forms.ValidationError("Pilih minimal satu jenis jamur untuk dibeli.")
+        cleaned["quantities"] = quantities
+        return cleaned

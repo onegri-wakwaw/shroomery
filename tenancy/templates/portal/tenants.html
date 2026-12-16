@@ -24,7 +24,7 @@
   </div>
   <div class="table-wrap">
     <table class="data-table">
-      <thead><tr><th>Tenant</th><th>Status</th><th>Diminta</th><th>Diputuskan</th><th>Catatan</th></tr></thead>
+      <thead><tr><th>Tenant</th><th>Status</th><th>Diminta</th><th>Diputuskan</th><th>Catatan</th><th class="text-right">Aksi</th></tr></thead>
       <tbody>
         {% for access in accesses %}
           <tr>
@@ -38,24 +38,31 @@
             <td>{{ access.requested_at|date:"d M Y" }}</td>
             <td>{% if access.decided_at %}{{ access.decided_at|date:"d M Y" }}{% else %}—{% endif %}</td>
             <td class="text-xs text-fg-muted">{{ access.note|default:"—" }}</td>
+            <td class="text-right">
+              {% if access.status == 'approved' %}
+                {% if tenant and access.tenant_id == tenant.pk %}<span class="text-[10px] font-semibold text-primary">Sedang dipakai</span>
+                {% else %}<form method="post" action="{% url 'portal-tenant-picker' %}" class="inline">{% csrf_token %}<input type="hidden" name="action" value="select_tenant"><input type="hidden" name="tenant_id" value="{{ access.tenant_id }}"><button type="submit" class="font-semibold text-primary hover:underline">Pakai tenant ini</button></form>{% endif %}
+              {% else %}<span class="text-fg-subtle">—</span>{% endif %}
+            </td>
           </tr>
         {% empty %}
-          <tr><td colspan="5" class="py-10 text-center text-fg-subtle">Belum ada akses tenant. Minta akses untuk mulai memakai portal.</td></tr>
+          <tr><td colspan="6" class="py-10 text-center text-fg-subtle">Belum ada akses tenant. Minta akses untuk mulai memakai portal.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </section>
 
-<dialog id="portal-access-modal" class="mp-form-dialog" aria-labelledby="portal-access-modal-title">
-  <form method="post" class="mp-form-dialog__body">{% csrf_token %}
-    <div class="mp-form-dialog__header" data-modal-header>
+<dialog id="portal-access-modal" class="mp-form-dialog" aria-labelledby="portal-access-modal-title"{% if modal_open %} data-open-on-load="true"{% endif %}>
+  <form method="post" class="mp-form-dialog__form" aria-label="Minta akses tenant">{% csrf_token %}
+    <header class="mp-form-dialog__header" data-modal-header>
       <div>
         <h2 id="portal-access-modal-title" class="text-lg font-bold">Minta akses tenant</h2>
         <p class="mt-1 text-sm text-fg-muted">Tenant memeriksa permintaan sebelum akses diberikan.</p>
       </div>
-      <button type="button" class="mp-form-dialog__close" aria-label="Tutup" onclick="this.closest('dialog').close()">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
-    </div>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
     {% if form.non_field_errors %}<div class="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700" role="alert">{{ form.non_field_errors.0 }}</div>{% endif %}
     {% for field in form %}
       <div class="mb-4">
@@ -65,11 +72,11 @@
         {% for error in field.errors %}<p class="mt-1 text-xs text-rose-600" role="alert">{{ error }}</p>{% endfor %}
       </div>
     {% endfor %}
-    <div class="mp-form-dialog__footer" data-modal-footer>
-      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Batal</button>
-      <button type="submit" class="btn-primary">Kirim permintaan</button>
     </div>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-primary">Kirim permintaan</button>
+    </footer>
   </form>
 </dialog>
-{% if modal_open %}<script>document.getElementById('portal-access-modal')?.showModal()</script>{% endif %}
 {% endblock %}

@@ -1,0 +1,30 @@
+{% extends 'portal/base.html' %}
+{% load number_format %}
+{% block title %}Tagihan · Portal Pelanggan Miselium{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <p class="text-xs text-fg-subtle">{{ tenant.name }}</p>
+  <h1 class="mt-1 text-2xl font-bold tracking-tight">Tagihan Saya</h1>
+  <p class="mt-1 text-sm text-fg-muted">Tagihan yang terbit dari pembelian Anda di portal.</p>
+</div>
+
+<section class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Nomor</th><th>Tanggal</th><th>Cara bayar</th><th>Total</th><th>Sisa</th><th class="text-right">Aksi</th></tr></thead>
+    <tbody>
+      {% for row in invoice_rows %}
+        <tr>
+          <td class="font-semibold">{{ row.invoice.invoice_number }}</td>
+          <td>{{ row.invoice.invoice_date|date:"d M Y" }}</td>
+          <td>{{ row.invoice.get_payment_method_display }}</td>
+          <td>{{ row.invoice.total|rupiah }}</td>
+          <td>{{ row.balance|rupiah }}</td>
+          <td class="text-right"><a class="font-semibold text-primary hover:underline" href="{% url 'portal-invoice-detail' row.invoice.pk %}">Lihat</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6" class="py-10 text-center text-fg-subtle">Belum ada tagihan dari portal.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
