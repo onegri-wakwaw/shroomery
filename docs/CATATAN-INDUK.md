@@ -1,6 +1,6 @@
 # Catatan Induk — Miselium / Shroomery
 
-Diperbarui: 2026-12-02. Dokumen acuan untuk aturan, keputusan, domain, dan peta
+Diperbarui: 2026-12-04. Dokumen acuan untuk aturan, keputusan, domain, dan peta
 teknis. Status pengujian dan rencana dekat ada di [STATUS.md](STATUS.md);
 standar UI di [ATURAN-UI-GLOBAL.md](ATURAN-UI-GLOBAL.md) dan
 [KOMPONEN-UI.md](KOMPONEN-UI.md); desain biaya rinci di
@@ -73,27 +73,21 @@ aplikasi Android native Fase 8, dan IoT kumbung Fase 9.
 config/            settings.py (env, DB, cache), urls.py
 core/              Python murni: angka, inoculation, sterilization,
                    material_costing, machine_costing + tesnya
-tenancy/           aplikasi domain produksi dan tenant
-  models.py        skema database
-  services.py      feature_enabled, invalidasi cache, layanan bersama
-  middleware.py    TenantContextMiddleware
-  context_processors.py  menu sidebar dari tabel Feature
-  urls.py          seluruh rute web produksi
-  view_modules/    access, platform, settings, materials, machines,
-                   customers, baglog, baglog_sales, production/{mixing,
-                   logging, sterilization, inoculation}
-  templates/tenancy/  semua template + partials
-  static/tenancy/     app.css, app.js, input.css, vendor/
-  migrations/      migrasi domain produksi
-  management/commands/  seed_catalog, kosongkan_produksi
-finance/           aplikasi keuangan
-  models.py        COA, jurnal, periode, mapping, audit
-  services.py      seed COA, posting, reversal, tutup periode
-  migrations/      migrasi keuangan
-  tests/           tes fondasi dan posting
-db/                SQL kanonik PostgreSQL 16 (RLS) — TIDAK dieksekusi
-                   oleh migrasi Django, hanya referensi
-docs/              dokumen proyek
+tenancy/             aplikasi tenant: model, middleware, URL, API, dan katalog fitur
+  domain/production/ aturan mixing, logging, mesin, sterilisasi, inokulasi, overhead
+  domain/inventory/  saldo material, pembelian, dan stok baglog/rak
+  domain/sales/      pesanan baglog, HPP penjualan, dan late cost
+  domain/reports/    laporan HPP dan periode laporan
+  domain/tenants/    ekspor dan purge data tenant
+  forms/             input; subpaket production/, inventory/, sales/ mengikuti domain
+  view_modules/      HTTP handlers per area; production/ mengelompokkan fase
+  templates/tenancy/ semua template dan partials
+  static/tenancy/    app.css, app.js, input.css, vendor/
+  migrations/        migrasi domain tenant
+  tests/             tes domain, UI, dan integrasi
+finance/             aplikasi buku besar, jurnal, periode, laporan, dan tes
+db/                  SQL kanonik PostgreSQL 16 (RLS), tidak dijalankan Django
+docs/                panduan, keputusan, status, dan rancangan proyek
 ```
 
 `core/` tidak boleh mengimpor Django. `tenancy/` mengurus ORM, tenant,
@@ -152,6 +146,10 @@ transaksi, lalu memanggil `core/`.
 - Portal pelanggan: Stok Jamur, Pesanan, histori transaksi, harga per
   pelanggan. Tidak menampilkan HPP, lot internal, reject, atau overhead.
 - QR dipasang di level rak. Modul baglog bernama **Manajemen Baglog**.
+  Rak Kumbung bersifat varietas-agnostik: master rak tidak menyimpan varietas;
+  varietas berasal dari lot inokulasi yang dipilih saat transfer dan otomatis
+  tercatat pada ledger per lot. Karena itu satu rak dapat menampung beberapa
+  varietas, dan varietas yang tampil merupakan ringkasan stok lot aktual.
 - Status tenant: ditangguhkan/ditolak; penghapusan permanen hanya lewat alur purge dua langkah (lihat §9).
 
 ### 2026-11-08
@@ -164,6 +162,18 @@ transaksi, lalu memanggil `core/`.
 - Palet krem–hijau hutan menjadi token proyek di `input.css` (`:root`, kanal
   RGB) dan dipetakan di `tailwind.config.js`. `fern` = `#4F7356` = `brand-600`.
   Halaman publik memakai palet ini; area setelah login tetap `brand` + `slate`.
+
+### 2026-12-04
+
+- Kategori mesin tenant memiliki nama fleksibel dan fungsi proses yang
+  tervalidasi. Jenis energi tenant memiliki satuan, label harga dinamis,
+  konsumsi per jam pada mesin, serta satu metode biaya: tarif atau stok
+  material. Run baru menyimpan snapshot; data historis tidak dihitung ulang.
+- Sterilisasi mencatat durasi (default 8 jam, dapat diedit), wajib memilih
+  mesin untuk kapasitas run, serta satu atau beberapa lot Logging dengan saran
+  FIFO. Kapasitas run dapat diturunkan dari maksimum mesin, tidak dapat
+  dilampaui; konsumsi energi dikali durasi. Umur ekonomis baru dalam bulan;
+  data tahun lama dikonversi tanpa mengubah snapshot biaya.
 
 ### 2026-12-02
 
@@ -189,7 +199,11 @@ transaksi, lalu memanggil `core/`.
   tagihan; tutup overhead mencatat **late cost bertanda** tanpa menimpa snapshot.
   Tagihan terbit dan pembayaran membuat jurnal keuangan (piutang/pendapatan/HPP,
   lalu kas/piutang); late cost belum dijurnal.
-- Rancangan rinci ada di [DESAIN-KEUANGAN.md](DESAIN-KEUANGAN.md).
+- UI laporan keuangan disederhanakan: dashboard menonjolkan Laba Rugi,
+  Neraca, dan Neraca Saldo; Buku Besar menjadi rincian. Laporan tetap hanya
+  memakai jurnal posted, dan belum mencakup overhead/upah produksi sepenuhnya.
+  Arus kas dan aging ditunda sampai sumber datanya lengkap. Rincian di
+  [DESAIN-KEUANGAN.md](DESAIN-KEUANGAN.md).
 
 ## 5. Domain produksi dan prinsip biaya
 
@@ -218,9 +232,10 @@ Prinsip biaya **[KEPUTUSAN]**:
 2. Nilai kerugian reject hanya MEMO; sudah termasuk di HPP unit selamat.
 3. Biaya dibawa maju per unit dari fase ke fase.
 4. Beberapa lot dalam satu run sterilisasi dirata-ratakan tertimbang per run.
-5. Tiga lapisan: bahan langsung (aktual), overhead mesin (daya/throughput
-   mesin + tarif energi; kWh per mesin terhitung karena hanya ada satu meter),
-   overhead umum bulanan (sewa, penyusutan, listrik non-mesin, upah rutin).
+5. Tiga lapisan: bahan langsung, biaya energi mesin per run yang disnapshot,
+   dan overhead umum bulanan (sewa, penyusutan, listrik non-mesin, upah rutin).
+   Energi mesin per tenant memakai satu metode biaya: tarif atau stok material;
+   bila sumbernya stok, konsumsi otomatis mengurangi saldo.
 6. Overhead umum: HPP sementara memakai tarif bulan lalu, final saat tutup
    bulan.
 7. Setelah inokulasi: `biaya keluar / baglog hidup`.
@@ -228,34 +243,57 @@ Prinsip biaya **[KEPUTUSAN]**:
 9. Mixing punya dua mode: **resep** (estimasi baglog dari bahan acuan, qty
    non-acuan dikunci) dan **manual** (tanpa resep, estimasi baglog wajib
    diisi operator).
-10. Overhead mixer/press hanya dari mesin yang dipilih operator; tanpa mesin
-    terpilih, overhead 0. Jumlah baglog dan throughput mesin adalah variabel;
-    operator tidak memasukkan durasi.
-11. Bahan bakar steamer dicatat sebagai material `energy` dan masuk
-    `material_cost` run Sterilisasi, bukan overhead mesin.
-12. Pada Logging, bahan baku fase Logging dapat ditandai
+10. Mesin dan kategori ditentukan tenant. Nama kategori fleksibel, tetapi
+    fungsi proses divalidasi: Mixing, Logging, Sterilisasi, Inokulasi, atau
+    non-produksi/Fruiting. Mesin non-produksi masuk pool Fruiting, bukan HPP
+    baglog. Jenis energi tenant memiliki nama, satuan, label harga dinamis,
+    konsumsi per jam pada mesin, dan satu metode biaya: tarif atau stok material.
+    Mesin tanpa energi dapat dipakai tanpa biaya energi.
+11. Pemakaian mesin yang dipilih operator disimpan pada snapshot immutable;
+    perubahan master atau tarif tidak menghitung ulang histori. Untuk mesin
+    berenergi pada Mixing, Logging, dan Inokulasi, pemilihan mesin opsional dan
+    durasi dihitung dari jumlah / throughput. Mesin tanpa energi boleh tidak
+    memiliki throughput; jika tidak ada mesin terpilih, tidak ada baris
+    pemakaian. Sterilisasi wajib memakai mesin untuk menentukan kapasitas dan
+    durasi eksplisit yang dapat diedit, default 8 jam.
+12. Biaya energi masuk agregat biaya mesin tepat satu kali. Di Sterilisasi,
+    metode tarif masuk `direct_cost`, metode stok masuk `material_cost` sambil
+    memotong stok dengan biaya rata-rata terkunci. Di Mixing, Logging, dan
+    Inokulasi, biaya energi masuk `machine_overhead`; konsumsi stok tetap
+    membuat mutasi, tetapi tidak ditambahkan lagi sebagai bahan pendukung.
+    Kuantitas energi = konsumsi per jam × durasi. Energi otomatis tidak boleh
+    dicatat ulang sebagai material manual.
+13. Operator memilih satu atau beberapa lot Logging untuk run Sterilisasi;
+    sistem menyarankan kuantitas FIFO yang dapat diubah, dan memvalidasi saldo
+    lot serta kapasitas run. Kapasitas default mengikuti mesin, dapat
+    diturunkan per run, tetapi tidak boleh melampaui kapasitas maksimum mesin.
+    Reject harus menyisakan baglog baik.
+14. Umur ekonomis mesin baru diinput dalam bulan. Penyusutan tetap masuk pool
+    overhead produksi bulanan, bukan biaya energi per run. Nilai tahun lama
+    yang positif dikonversi menjadi tahun × 12; nilai null/nol tidak diisi
+    otomatis. Konversi tidak mengubah biaya historis.
+15. Pada Logging, bahan baku fase Logging dapat ditandai
     `follows_baglog_count` dengan faktor `quantity_per_baglog`. Jumlahnya
     dihitung server dari Jumlah Baglog Aktual, bukan dari nama bahan; cincin,
     tali, atau bahan baku lain memakai aturan yang sama. Faktor per baglog
     menangani satuan berbeda (mis. 1 cincin/baglog atau 0,25 m tali/baglog).
-13. Satu bahan boleh memiliki lebih dari satu fase produksi
+16. Satu bahan boleh memiliki lebih dari satu fase produksi
     (`production_phases`). Contoh: Majun adalah bahan pendukung yang dipakai
     di Inokulasi dan Logging. Logging menerima bahan baku dan bahan pendukung
     yang terdaftar pada fase Logging; aturan `follows_baglog_count` tetap
     hanya berlaku untuk bahan baku.
-14. Overhead mesin Inokulasi hanya dari mesin kategori `inoculation` yang
-    dipilih operator. Tarif energi yang berlaku pada tanggal proses dipakai;
-    overhead dibagi proporsional menurut baglog yang diproses, bukan baglog
-    baik. Tanpa mesin terpilih, overhead 0. Bahan pendukung tetap dibagi
-    menurut baglog baik.
-16. Satuan awal tenant mengikuti `DEFAULT_UNITS` di
+17. Biaya mesin Inokulasi hanya dari mesin fungsi Inokulasi yang dipilih;
+    biaya mengikuti snapshot energi dan dibagi proporsional menurut baglog
+    yang diproses, bukan baglog baik. Tanpa mesin terpilih, tidak ada biaya
+    mesin. Bahan pendukung tetap dibagi menurut baglog baik.
+18. Satuan awal tenant mengikuti `DEFAULT_UNITS` di
     `tenancy/view_modules/common.py`: `Kg`, `liter`, `pcs`, `Pack`, `Karung`,
     `Paket`, `Botol`, `Tabung`, dan `Roll`. Daftar ini mengikuti data
     produksi lama ditambah `Roll` (plastik baglog dan tali yang dijual per
     gulungan); gram, mililiter, dan baglog tidak didaftarkan otomatis
     karena bukan satuan beli yang dipakai pembudidaya pada data acuan.
 
-15. Overhead produksi diinput sebagai item draft per bulan. Kategori yang
+19. Overhead produksi diinput sebagai item draft per bulan. Kategori yang
     tersedia: sewa, listrik/air/internet, penyusutan, tenaga kerja produksi,
     administrasi, dan lain-lain. Listrik mesin tidak boleh dimasukkan lagi
     karena sudah dihitung pada run produksi. Tutup bulan dilakukan owner,
@@ -265,7 +303,8 @@ Prinsip biaya **[KEPUTUSAN]**:
     terhadap provisional disimpan sebagai true-up per periode dan per
     Logging. HPP final memakai nominal aktual, bukan provisional ditambah
     true-up. Periode `final` mengunci item dan Logging bulan itu; tidak ada
-    reopen pada v1. Ledger late cost/penyesuaian nilai stok belum ada.
+    reopen pada v1. Late cost penjualan baglog sudah tercatat append-only;
+    jurnal finance untuk late cost dan penyesuaian nilai stok belum ada.
 
 ### Contoh angka emas
 
@@ -308,13 +347,16 @@ menetapkan standar.
 - Bibit F0/F1/F2 punya lot dan pergerakan sendiri; inokulasi memakai FIFO.
   Klasifikasi bahan menentukan mana yang boleh dipakai di fase mana
   (`filter_materials_for_production`).
-- Mesin punya tarif standar per baglog, pemakaian, penyusutan, dan
-  rekonsiliasi tagihan energi bulanan.
+- Master mesin/energi legacy tetap dipertahankan untuk kompatibilitas. Kategori,
+  jenis energi, tarif tenant, pemetaan mesin, serta snapshot `MachineUsage` sudah
+  tersedia untuk transaksi Sterilisasi, Mixing, Logging, dan Inokulasi dengan
+  mesin `READY`; migrasi belum diterapkan ke produksi dan data legacy ambigu
+  tidak di-backfill. Rincian ada di §4 dan `STATUS.md`.
 - Overhead umum diinput sebagai draft bulanan. Tutup bulan (owner) membagi
   pool ke qty Logging dan menyimpan snapshot `ProductionOverheadAllocation`;
-  laporan HPP menambahkan porsi overhead lewat Logging sumber. `hpp.true_up`
-  belum diimplementasikan. Keputusan: tidak ada reopen pada v1, koreksi
-  dilakukan bulan berikutnya.
+  laporan HPP menambahkan porsi overhead lewat Logging sumber. Tarif
+  provisional dan true-up HPP sudah diimplementasikan. Keputusan: tidak ada
+  reopen pada v1, koreksi dilakukan bulan berikutnya.
 
 ## 6. Format angka
 
@@ -468,7 +510,7 @@ Superadmin hanya bisa membuka Django Admin lewat menu bila `DJANGO_ADMIN_ENABLED
      mendapat 403, dan GET ditolak 405.
   3. Sebelum menghapus, admin dapat mengunduh
      `GET /platform/tenants/<id>/export/` berisi JSON seluruh objek tenant
-     (dibangun oleh `tenancy/domain/tenant_purge.py` lewat penelusuran relasi
+     (dibangun oleh `tenancy/domain/tenants/purge.py` lewat penelusuran relasi
      CASCADE), sehingga ada cadangan di luar sistem.
   4. `purge_tenant_graph()` menghapus per model dengan urutan yang
      menghormati relasi `PROTECT` (misalnya `MaterialMovement`→`Material`,
@@ -494,7 +536,7 @@ Superadmin hanya bisa membuka Django Admin lewat menu bila `DJANGO_ADMIN_ENABLED
 | M1–M2 alur lot & layar produksi | selesai |
 | M3 bahan/resep/overhead | selesai, divalidasi dogfooding |
 | M4 bibit F0/F1/F2 | backend + UI selesai |
-| M5 panen/penjualan/laporan | sebagian; laporan HPP, input draft overhead, tutup bulan, tarif provisional, dan snapshot true-up HPP selesai; ledger late cost belum |
+| M5 panen/penjualan/laporan | sebagian; laporan HPP, input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, HPP penjualan baglog, dan ledger late cost selesai; jurnal late cost serta panen jamur segar belum |
 | M5b portal & pesanan | sebagian |
 | M6 siap pilot | sebagian; throttle login, verifikasi email, reset kata sandi, kebijakan admin, dan sesi idle selesai; backup/monitoring belum |
 | M5c kepegawaian, absensi, payroll | belum; desain & keputusan tercatat |

@@ -25,7 +25,7 @@ from ..models import (
     BaglogLogging, BaglogLoggingMaterial, MixingBatch, MixingRecipe, MixingRecipeLine, MixingRecipeVersion, Plan, PlanFeature, ProductionMachine, ProductionOverheadItem, ProductionOverheadPeriod, SterilizationInput, SterilizationRun, Subscription, Tenant, TenantCustomer, TenantFeatureAddon, UnitOfMeasure, Variety,
 )
 from ..services import feature_enabled
-from ..domain.material_import import HEADERS, confirm_import, make_template, preview_workbook, sign_preview
+from ..domain.inventory.material_import import HEADERS, confirm_import, make_template, preview_workbook, sign_preview
 from ..templatetags.querystring import querystring
 from ..templatetags.number_format import angka_ringkas, rupiah
 
@@ -125,7 +125,7 @@ class _TenantApplicationTestCase(TestCase):
         )
         location = BaglogLocation.objects.create(tenant=self.tenant, name="Kumbung Jual", kind=BaglogLocation.Kind.KUMBUNG)
         rack = BaglogRack.objects.create(tenant=self.tenant, location=location, name="Rak Jual", capacity=count)
-        from ..domain.baglog_racks import move_baglog_to_rack
+        from ..domain.inventory.baglog import move_baglog_to_rack
         move_baglog_to_rack(
             tenant=self.tenant, user=self.owner, allocation_id=allocation.pk,
             target_rack_id=rack.pk, quantity=count,

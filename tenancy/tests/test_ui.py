@@ -10,6 +10,44 @@ from .base import *  # noqa: F401,F403
 
 class UiAndFormattingTests(_TenantApplicationTestCase):
 
+    def test_dark_theme_is_default_and_public_auth_pages_share_the_landing_identity(self):
+        from pathlib import Path
+
+        login = self.client.get("/accounts/login/")
+        register = self.client.get("/register/")
+        landing = self.client.get("/")
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(register.status_code, 200)
+        self.assertEqual(landing.status_code, 200)
+        self.assertContains(login, "guest-auth-page")
+        self.assertContains(register, "guest-auth-page")
+        self.assertContains(login, "Kembali ke beranda")
+        self.assertContains(register, "Kembali ke beranda")
+        self.assertContains(landing, "landing-page")
+
+        base = (Path(__file__).resolve().parents[1] / "templates/tenancy/base.html").read_text()
+        css = (Path(__file__).resolve().parents[1] / "static/tenancy/input.css").read_text()
+        self.assertIn("if (theme !== 'light') document.documentElement.classList.add('dark')", base)
+        self.assertIn("--violet: 123 104 255", css)
+        self.assertIn(".guest-auth-page", css)
+        self.assertIn(".guest-auth-card", css)
+        self.assertIn('id="icon-mushroom"', base)
+
+    def test_light_and_dark_theme_tokens_keep_text_and_form_fields_distinct(self):
+        from pathlib import Path
+
+        static_dir = Path(__file__).resolve().parent.parent / "static/tenancy"
+        source = (static_dir / "input.css").read_text()
+        built = (static_dir / "app.css").read_text()
+        self.assertIn("--surface-input: 242 246 242", source)
+        self.assertIn("--surface-input: 32 33 54", source)
+        self.assertIn("--fg-subtle: 164 163 186", source)
+        self.assertIn(".form-field::placeholder", source)
+        self.assertIn("--surface-input:242 246 242", built)
+        self.assertIn("--surface-input:32 33 54", built)
+        self.assertIn("background-color:rgb(var(--surface-input))", built)
+        self.assertIn("border-color:rgb(var(--line-strong))", built)
+
     def test_mixing_material_cost_estimate_uses_global_parser_and_updates_live(self):
         from pathlib import Path
 
@@ -252,7 +290,7 @@ assert.strictEqual(typeInto(money, '2000,50'.split('')), '2.000,5');
             "{{ unclassified_material_count }}",
             "{{ setup_checklist.completed_count }}",
             "{{ row.days_until_ready }}",
-            "{{ machine.useful_life_years }}",
+            "{{ machine.useful_life_months }}",
             "{{ journal_count }}",
             "{{ draft_count }}",
             "{{ metrics.materials }}",
@@ -327,7 +365,7 @@ assert.strictEqual(typeInto(money, '2000,50'.split('')), '2.000,5');
 
     def test_operational_modal_numeric_fields_use_shared_formatter(self):
         from ..forms import MaterialForm, PlanForm
-        from ..forms.machine import ProductionMachineForm
+        from ..forms.production.machines import ProductionMachineForm
         from ..models import ProductionMachine
 
         material = Material(
@@ -360,17 +398,17 @@ assert.strictEqual(typeInto(money, '2000,50'.split('')), '2.000,5');
         self.assertIn('data-angka="takaran"', str(machine_form["throughput_baglogs_per_hour"]))
         self.assertIn('type="date"', str(machine_form["acquisition_date"]))
 
-        from ..forms.machine import MachineCostCalculatorForm
+        from ..forms.production.machines import MachineCostCalculatorForm
         calculator_form = MachineCostCalculatorForm(tenant=self.tenant)
         self.assertIn('data-angka="int"', str(calculator_form["baglog_quantity"]))
 
     def test_date_inputs_default_to_today_across_operational_forms(self):
-        from ..forms.inoculation import InoculationRunForm
-        from ..forms.logging import BaglogLoggingForm
-        from ..forms.machine import MachineEnergyRateForm
-        from ..forms.mixing import MixingBatchForm
-        from ..forms.purchase import MaterialPurchaseForm
-        from ..forms.sterilization import SterilizationRunForm
+        from ..forms.production.inoculation import InoculationRunForm
+        from ..forms.production.logging import BaglogLoggingForm
+        from ..forms.production.machines import MachineEnergyRateForm
+        from ..forms.production.mixing import MixingBatchForm
+        from ..forms.inventory.material_purchases import MaterialPurchaseForm
+        from ..forms.production.sterilization import SterilizationRunForm
 
         today = timezone.localdate()
         forms_and_fields = [

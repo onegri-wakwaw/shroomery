@@ -170,10 +170,13 @@ sama.
 - Toast tampil di atas modal dan terbaca screen reader.
 - Input angka di Android/iOS: koma desimal, titik ribuan, dan backspace.
 
-## 8. Palet warna landing [KEPUTUSAN — 2026-11-30]
+## 8. Palet warna UI [KEPUTUSAN — 2026-11-30; tema gelap diperbarui 2026-12-05]
 
-Palet krem–hijau hutan dipakai landing page dan boleh dipakai ulang untuk
-halaman publik/marketing lain. Satu sumber nilai:
+Palet terang krem–hijau hutan dan palet gelap biru-hitam–ungu dipakai konsisten
+pada landing, halaman publik, autentikasi, dan workspace. Tema gelap menjadi
+pilihan awal; bila pengguna sudah menyimpan pilihan, pilihan tersebut dihormati.
+Aksen hijau jamur tetap menjadi identitas pendamping, sedangkan tema gelap
+memakai lavender/ungu untuk aksen antarmuka. Satu sumber nilai:
 
 - Token CSS: `tenancy/static/tenancy/input.css`, blok `@layer base :root`
   (kanal RGB terpisah).
@@ -189,33 +192,37 @@ dalam CSS, `rgb(var(--fern) / .2)`.
 
 | Token | Hex | Kegunaan |
 | --- | --- | --- |
-| `cream` | `#F7F5EC` | latar halaman |
-| `linen` | `#FBFAF4` | panel dan nav terang |
-| `shell` | `#F7F3E4` | krem hangat untuk ilustrasi |
-| `sand` | `#F1F4EA` | seksi bernuansa lembut |
-| `haze` | `#E8ECDF` | garis dan pemisah halus |
-| `mist` | `#DCE5C6` | wash aksen |
-| `ink` | `#16281D` | teks utama |
-| `ink-soft` | `#43584A` | teks sekunder |
-| `ink-muted` | `#5C6B5F` | label dan teks kecil |
-| `ink-faint` | `#8A998C` | keterangan |
-| `ink-ghost` | `#9AA89C` | petunjuk paling samar |
-| `night` | `#08120D` | latar mode gelap |
-| `night-soft` | `#0A1710` | gradien gelap |
-| `shade` | `#0D1A12` | kartu/panel di mode gelap |
-| `forest-ink` | `#14281B` | bayangan hijau tua |
-| `forest-deep` | `#13291C` | aksen hijau pekat |
-| `forest` | `#1D3A27` | tombol utama dan panel gelap |
-| `pine` | `#2E4A35` | hijau tua sekunder |
-| `moss` | `#3C5B43` | hijau sedang |
-| `fern` | `#4F7356` | hijau utama (sama dengan `brand-600`) |
-| `leaf` | `#7AB081` | hijau terang |
-| `sage` | `#A3C4A8` | hijau pucat |
-| `pale` | `#CBDCCF` | hijau paling pucat |
-| `lime-soft` | `#A9C18D` | aksen limau |
-| `straw` | `#D2CCB0` | netral hangat |
-| `glow` | `#D6F0AA` | cahaya limau |
-| `porcelain` | `#E7EFE9` | teks terang di atas latar gelap |
+| `cream` | `#F6F8F4` | latar halaman terang |
+| `linen` | `#FFFFFF` | panel dan nav terang |
+| `shell` | `#F3F6EE` | krem-hijau untuk ilustrasi |
+| `sand` | `#EDF3ED` | seksi bernuansa lembut |
+| `haze` | `#DBE5DD` | garis dan pemisah |
+| `mist` | `#D2E1CD` | wash aksen |
+| `ink` | `#17261D` | teks utama terang |
+| `ink-soft` | `#304437` | teks sekunder |
+| `ink-muted` | `#405145` | label dan teks kecil |
+| `ink-faint` | `#506255` | keterangan |
+| `ink-ghost` | `#65766A` | petunjuk paling samar |
+| `night` | `#0D1511` terang / `#080914` gelap | latar mode gelap |
+| `night-soft` | `#101B15` terang / `#0C0D1B` gelap | gradien gelap |
+| `shade` | `#19261E` terang / `#141527` gelap | kartu/panel gelap |
+| `violet` | `#7B68FF` | aksen utama UI tema gelap |
+| `violet-bright` | `#9789FF` | tombol dan teks aksen tema gelap |
+| `violet-soft` | `#282244` | permukaan aksen tema gelap |
+| `violet-line` | `#564C91` | garis aksen tema gelap |
+| `forest-ink` | `#133422` | bayangan hijau tua |
+| `forest-deep` | `#233429` | permukaan gelap sekunder |
+| `forest` | `#1D5034` | tombol utama terang |
+| `pine` | `#28633E` | hijau tua sekunder |
+| `moss` | `#357549` | hijau sedang |
+| `fern` | `#3A7B4C` | hijau utama terang |
+| `leaf` | `#97CEA4` | hijau terang tema gelap |
+| `sage` | `#B8D7BE` | hijau pucat |
+| `pale` | `#D2E5D7` | hijau paling pucat |
+| `lime-soft` | `#C8DD9E` | aksen limau |
+| `straw` | `#E4DCBA` | netral hangat |
+| `glow` | `#CEEB98` | cahaya limau |
+| `porcelain` | `#F4F8F4` | teks terang di atas latar gelap |
 
 ### 8.2 Aturan pemakaian
 
@@ -224,10 +231,21 @@ dalam CSS, `rgb(var(--fern) / .2)`.
 2. Modifier opasitas mengikuti skala Tailwind (5, 10, 15, 20, 25, 30, ...).
    Nilai di luar skala, mis. `/12`, tidak menghasilkan CSS; tulis `/[0.12]`
    bila nada 12% benar-benar diperlukan.
-3. Palet ini untuk permukaan publik/marketing. Area setelah login tetap memakai
-   `brand` + `slate` supaya identitas operasional tidak ikut berubah tanpa
-   keputusan pemilik.
-4. Saat migrasi 2026-11-30, beberapa shade yang hampir sama digabung ke token
-   terdekat (selisih tiap kanal ≤ 7, mis. `#17291D` → `ink`, `#63725C` →
-   `ink-muted`). Jangan menambah token baru hanya untuk selisih sekecil itu.
+3. Token semantik `surface`, `surface-raised`, `surface-muted`, `surface-input`,
+   `line`, `line-strong`, `fg`, `fg-muted`, `fg-subtle`, dan `primary` dipakai
+   konsisten di halaman publik maupun workspace. `html.dark` mengubah token ini
+   untuk membedakan tema; jangan menambahkan warna permukaan khusus per halaman.
+4. Halaman publik/auth memakai token yang sama dengan aplikasi. Gunakan kelas
+   `.guest-auth-page` dan `.guest-auth-card` untuk kerangka autentikasi; hindari
+   palet dark utility yang terpisah dari tema global.
+5. Tema gelap meniru nuansa biru-hitam, pola titik, dan aksen lavender dari
+   TWColors, tanpa menghilangkan aksen hijau Miselium. Landing mempertahankan
+   ilustrasi dan copy produk; login/registrasi/reset memakai navigasi merek
+   yang sama agar perpindahan antarlayar terasa satu pengalaman.
+4. Input memakai `surface-input` dan `line-strong`, berbeda dari panel di kedua
+   tema. Placeholder dan teks sekunder harus tetap terbaca; hindari opasitas
+   rendah untuk informasi penting.
+5. Modifier opasitas mengikuti skala Tailwind (5, 10, 15, 20, 25, 30, ...).
+   Nilai di luar skala, mis. `/12`, tidak menghasilkan CSS; tulis `/[0.12]`
+   bila nada 12% benar-benar diperlukan.
 

@@ -21,7 +21,7 @@
     <td>{% if account.is_active %}<span class="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700">Aktif</span>{% else %}<span class="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">Nonaktif</span>{% endif %}</td>
     <td>{% if is_owner and account.is_postable %}<a href="{% url 'finance-account-edit' account.pk %}" class="text-xs font-semibold text-primary">Ubah</a>{% else %}<span class="text-xs text-fg-subtle">—</span>{% endif %}</td>
   </tr>
-  {% empty %}<tr><td colspan="7" class="py-12 text-center text-fg-subtle">Belum ada akun. Siapkan COA dari dashboard.</td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="7" class="py-12 text-center text-fg-subtle">Belum ada akun. COA standar disiapkan otomatis saat modul keuangan pertama kali dipakai.</td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 {% endblock %}

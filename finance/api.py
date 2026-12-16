@@ -38,13 +38,63 @@ def _posted_balance(tenant, account, as_of):
     return Decimal("0")
 
 
-def _ledger_ready(tenant):
+def _finance_enabled(tenant):
     from tenancy.services import feature_enabled
 
+    return feature_enabled(tenant, "finance")
+
+
+def _ledger_ready(tenant):
     return (
-        feature_enabled(tenant, "finance")
+        _finance_enabled(tenant)
         and FinanceSetting.objects.filter(tenant=tenant).exists()
     )
+
+
+def _floor_date_to_ledger(tenant, date_value):
+    """Batasi tanggal jurnal agar tidak sebelum mulai buku besar tenant.
+
+    Dokumen sumber yang lebih lama dari ledger (mis. mesin yang baru
+    didaftarkan setelah keuangan aktif) diakui pada tanggal paling awal
+    ledger; tanggal dokumen aslinya tetap tersimpan di catatan sumbernya.
+    """
+    setting = FinanceSetting.objects.filter(tenant=tenant).first()
+    if setting is None or setting.finance_start_date is None:
+        return date_value
+    return max(date_value, setting.finance_start_date)
+
+
+def _ledger_gate(tenant, user=None):
+    """Gerbang posting jurnal untuk dokumen sumber.
+
+    Mengembalikan ``False`` bila fitur finance tidak aktif (jurnal dilewati).
+    Bila aktif tetapi ledger belum siap, buku besar disiapkan otomatis lebih
+    dulu; bila tetap tidak siap setelah disiapkan, ``ValueError`` dengan
+    pesan jelas dilempar agar dokumen sumber ikut rollback (jurnal tidak
+    boleh hilang diam-diam untuk tenant yang memakai modul keuangan).
+    """
+    if not _finance_enabled(tenant):
+        return False
+    if not _ledger_ready(tenant):
+        from .services import ensure_ledger
+
+        ensure_ledger(tenant, user=user)
+    return True
+
+
+def material_opening_setup_error(tenant, date_value, user=None):
+    """Pesan validasi saldo awal bila ledger tetap belum siap setelah auto-siap."""
+    if not _finance_enabled(tenant):
+        return None
+    from .services import ensure_ledger, ledger_setup_status
+
+    try:
+        status = ensure_ledger(tenant, user=user)
+    except ValueError:
+        status = ledger_setup_status(tenant, on_date=date_value)
+    if status["ready"]:
+        return None
+    return "Saldo awal bahan tidak dapat dicatat karena buku besar belum siap: " + "; ".join(status["missing"]) + "."
 
 
 def post_material_receipt(
@@ -61,11 +111,11 @@ def post_material_receipt(
 ):
     """Catat penerimaan bahan ke persediaan dan kas/utang usaha.
 
-    Mengembalikan ``None`` bila fitur keuangan tidak aktif atau tenant belum
-    menyiapkan COA. Jurnal hanya dibuat bila buku besar sudah siap, sehingga
-    penerimaan stok tetap berjalan untuk tenant yang belum memakai keuangan.
+    Mengembalikan ``None`` hanya bila fitur keuangan tidak aktif. Bila aktif,
+    buku besar disiapkan otomatis pada pemakaian pertama sehingga penerimaan
+    stok selalu terekam jurnal untuk tenant yang memakai modul keuangan.
     """
-    if not _ledger_ready(tenant):
+    if not _ledger_gate(tenant, user):
         return None
 
     payment_type = str(payment_type or "")
@@ -124,8 +174,11 @@ def post_material_opening(
     yang membuat mutasi ``opening``. Saldo awal tidak mengubah kas karena tidak
     ada transaksi pembayaran yang diketahui pada saat pencatatan.
     """
-    if not _ledger_ready(tenant):
+    if not _finance_enabled(tenant):
         return None
+    setup_error = material_opening_setup_error(tenant, date_value, user=user)
+    if setup_error:
+        raise ValueError(setup_error)
 
     amount = _money(total)
     if amount <= 0:
@@ -170,10 +223,10 @@ def post_machine_acquisition(
     """Catat perolehan mesin sebagai aset tetap dan kas/utang usaha.
 
     Nilai perolehan menjadi debit ``1500 Aset Tetap``. Pembayaran tunai
-    mengurangi kas, sedangkan pembelian kredit menambah utang usaha. Bila
-    keuangan belum siap, mesin tetap tersimpan tanpa jurnal.
+    mengurangi kas, sedangkan pembelian kredit menambah utang usaha. Ledger
+    keuangan disiapkan otomatis saat pertama dipakai.
     """
-    if not _ledger_ready(tenant):
+    if not _ledger_gate(tenant, user):
         return None
 
     payment_type = str(payment_type or "")
@@ -188,6 +241,12 @@ def post_machine_acquisition(
     if amount <= 0:
         return None
 
+    # Mesin lama boleh didaftarkan setelah buku besar mulai; jurnal diakui
+    # pada tanggal ledger paling awal, tanggal aslinya tetap di catatan mesin.
+    ledger_date = _floor_date_to_ledger(tenant, date_value)
+    recognized_note = "" if ledger_date == date_value else " (diakui saat mulai buku besar)"
+    date_value = ledger_date
+
     try:
         equipment = mapping_account(tenant, "PRODUCTION_EQUIPMENT", date_value)
         credit_account = mapping_account(tenant, credit_key, date_value)
@@ -196,7 +255,7 @@ def post_machine_acquisition(
         return create_journal(
             tenant=tenant,
             date_value=date_value,
-            description=f"Perolehan mesin {machine_name}",
+            description=f"Perolehan mesin {machine_name}{recognized_note}"[:255],
             lines=[
                 {"account": equipment, "debit": amount, "memo": "Mesin dan peralatan produksi"},
                 {"account": credit_account, "credit": amount, "memo": memo_credit},
@@ -228,10 +287,10 @@ def post_purchase_payment(
 
     Utang usaha diakui saat barang diterima, sehingga pembayaran hanya
     memindahkan ``2100 Utang Usaha`` ke ``1100 Kas``. Mengembalikan ``None``
-    bila buku besar belum siap agar penerimaan stok tetap berjalan untuk tenant
-    yang belum memakai keuangan.
+    hanya bila fitur keuangan tidak aktif; ledger disiapkan otomatis saat
+    pertama dipakai.
     """
-    if not _ledger_ready(tenant):
+    if not _ledger_gate(tenant, user):
         return None
 
     amount = _money(amount)
@@ -277,10 +336,10 @@ def post_material_consumption(
     """Catat pemakaian bahan ke WIP baglog dan kurangi persediaan.
 
     Nilai berasal dari biaya rata-rata yang sudah dibekukan pada
-    ``MaterialMovement.unit_cost``. Bila keuangan belum siap, mutasi stok tetap
-    berjalan tanpa jurnal.
+    ``MaterialMovement.unit_cost``. Ledger keuangan disiapkan otomatis saat
+    pertama dipakai.
     """
-    if not _ledger_ready(tenant):
+    if not _ledger_gate(tenant, user):
         return None
 
     amount = _money(total)
@@ -329,7 +388,7 @@ def post_baglog_transfer(
     hilang. Jurnal hanya dibuat bila tidak ada jurnal pemakaian/transfer draft
     yang belum diposting agar urutan biaya WIP tetap benar.
     """
-    if not _ledger_ready(tenant):
+    if not _ledger_gate(tenant, user):
         return None
 
     try:

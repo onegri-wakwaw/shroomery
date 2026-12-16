@@ -626,11 +626,10 @@ document.addEventListener('alpine:init',()=>{
     nextKey:1,
     recipeApplied:false,
     recipeBaseLines:[],
-    init(materials,initialRows=[],recipes=[],sterilizationPreview={}){
+    init(materials,initialRows=[],recipes=[]){
       this.materials=Array.isArray(materials)?materials:[];
       this.seedMaterials=this.$root.closest('#inoculation-modal')?JSON.parse(document.getElementById('inoculation-seed-materials')?.textContent||'[]'):[];
       this.recipes=Array.isArray(recipes)?recipes:[];
-      this.sterilizationPreview=sterilizationPreview&&typeof sterilizationPreview==='object'?sterilizationPreview:{};
       this.batchMode=Boolean(this.$root.closest('#mixing-batch-modal'));
       this.loggingMode=Boolean(this.$root.closest('#logging-batch-modal'));
       this.sterilizationMode=Boolean(this.$root.closest('#sterilization-run-modal'));
@@ -896,10 +895,35 @@ document.addEventListener('alpine:init',()=>{
     updateSterilizationCostPreview(materialCost){
       const root=this.$root.closest('#sterilization-run-modal');
       if(!root)return;
-      const machineId=root.querySelector('[name="machine"]')?.value||'';
-      const preview=this.sterilizationPreview[machineId]||{};
-      const inputCost=this.toScaledInteger(preview.input_cost||'0',4);
-      const loaded=this.toScaledInteger(preview.loaded_count||'0',0);
+      const machineField=root.querySelector('[name="machine"]');
+      const machineId=machineField?.value||'';
+      let capacities={};
+      try{capacities=JSON.parse(machineField?.dataset.machineCapacities||'{}')}catch{}
+      const capacity=Number(capacities[machineId]||0);
+      let loaded=0n;
+      let inputCost=0n;
+      let selectedCount=0;
+      let warning='';
+      for(const row of root.querySelectorAll('[data-sterilization-source-row]')){
+        const selected=row.querySelector('[data-sterilization-source-selected]')?.checked;
+        const quantityField=row.querySelector('[data-sterilization-source-quantity]');
+        if(quantityField)quantityField.disabled=!selected;
+        if(!selected)continue;
+        selectedCount++;
+        const parsed=window.Angka.parse(quantityField?.value||'');
+        const quantity=parsed!==null&&/^\d+$/.test(parsed)?BigInt(parsed):0n;
+        const available=BigInt(row.dataset.sourceAvailable||'0');
+        if(quantity<=0n)warning='Isi jumlah positif untuk setiap lot yang dipilih.';
+        else if(quantity>available)warning='Jumlah per lot tidak boleh melebihi saldo yang tersedia.';
+        loaded+=quantity;
+        inputCost+=this.toScaledInteger(row.dataset.sourceCost||'0',4)*quantity;
+      }
+      if(!selectedCount)warning='Pilih minimal satu lot Logging.';
+      else if(loaded>BigInt(capacity))warning=`Total ${window.Angka.formatInteger(loaded)} melebihi kapasitas Steamer ${window.Angka.formatInteger(capacity)} baglog.`;
+      const totalLabel=root.querySelector('[data-sterilization-source-total]');
+      if(totalLabel)totalLabel.textContent=`${window.Angka.formatInteger(loaded)} / ${window.Angka.formatInteger(capacity)} baglog · ${selectedCount} lot dipilih`;
+      const warningLabel=root.querySelector('[data-sterilization-source-warning]');
+      if(warningLabel){warningLabel.textContent=warning;warningLabel.hidden=!warning}
       const rejected=this.toScaledInteger(root.querySelector('[name="reject_count"]')?.value||'0',0);
       const good=loaded>rejected?loaded-rejected:0n;
       const total=inputCost+materialCost*10000n;

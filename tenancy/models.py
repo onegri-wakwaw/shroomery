@@ -136,6 +136,73 @@ class AuthEvent(models.Model):
         return f"{self.get_event_display()} · {self.username or 'anonim'} · {self.created_at:%Y-%m-%d %H:%M}"
 
 
+class TenantAuditLogQuerySet(models.QuerySet):
+    """Cegah perubahan/penghapusan audit melalui operasi queryset Django."""
+
+    def update(self, **kwargs):
+        raise ValidationError("Audit trail tidak boleh diubah.")
+
+    def delete(self):
+        raise ValidationError("Audit trail tidak boleh dihapus.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Audit trail tidak boleh diubah.")
+
+    def bulk_create(self, objs, batch_size=None, ignore_conflicts=False, update_conflicts=False, update_fields=None, unique_fields=None):
+        raise ValidationError("Audit trail harus ditulis satu per satu.")
+
+
+class TenantAuditLog(models.Model):
+    """Jejak perubahan data tenant, append-only pada lapisan aplikasi."""
+
+    class Action(models.TextChoices):
+        CREATE = "create", "Buat"
+        READ = "read", "Baca"
+        UPDATE = "update", "Ubah"
+        DELETE = "delete", "Hapus"
+
+    class Source(models.TextChoices):
+        WEB = "web", "Web"
+        API = "api", "API"
+        SYSTEM = "system", "Sistem"
+
+    # Simpan kunci dan nama tanpa FK agar jejak tetap ada setelah purge tenant.
+    tenant_key = models.PositiveBigIntegerField(db_index=True)
+    tenant_name = models.CharField(max_length=120)
+    # Nilai historis tanpa FK agar penghapusan akun tidak mengubah audit lama.
+    actor_key = models.PositiveBigIntegerField(null=True, blank=True, db_index=True)
+    actor_label = models.CharField(max_length=150, blank=True)
+    action = models.CharField(max_length=8, choices=Action.choices)
+    object_type = models.CharField(max_length=100)
+    object_id = models.CharField(max_length=64)
+    object_label = models.CharField(max_length=255, blank=True)
+    before = models.JSONField(null=True, blank=True)
+    after = models.JSONField(null=True, blank=True)
+    source = models.CharField(max_length=10, choices=Source.choices, default=Source.SYSTEM)
+    request_path = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    objects = TenantAuditLogQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["tenant_key", "created_at"], name="tenant_audit_key_time"),
+            models.Index(fields=["tenant_key", "action", "created_at"], name="tenant_audit_action_time"),
+        ]
+
+    def __str__(self):
+        return f"{self.get_action_display()} {self.object_type}#{self.object_id}"
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Audit trail tidak boleh diubah.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Audit trail tidak boleh dihapus.")
+
+
 class TenantPurgeLog(models.Model):
     """Jejak minimal penghapusan permanen, disimpan di luar relasi tenant.
 
@@ -780,6 +847,127 @@ class BaglogLoggingMaterial(models.Model):
         super().save(*args, **kwargs)
 
 
+class ProductionMachineCategory(models.Model):
+    """Kategori mesin milik tenant dengan fungsi proses yang tervalidasi."""
+
+    class ProcessFunction(models.TextChoices):
+        MIXING = "mixing", "Mixing"
+        LOGGING = "logging", "Logging"
+        STERILIZATION = "sterilization", "Sterilisasi"
+        INOCULATION = "inoculation", "Inokulasi"
+        FRUITING = "fruiting", "Non-produksi/Fruiting"
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="production_machine_categories")
+    name = models.CharField(max_length=80)
+    process_function = models.CharField(max_length=20, choices=ProcessFunction.choices)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["tenant", "name"], name="uniq_tenant_machine_category_name")]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous = type(self).objects.get(pk=self.pk)
+            if previous.process_function != self.process_function and self.machines.exists():
+                raise ValueError("Fungsi kategori mesin yang sudah dipakai tidak dapat diubah.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class EnergyType(models.Model):
+    """Jenis energi tenant beserta satuan dan satu sumber biaya."""
+
+    class CostMethod(models.TextChoices):
+        TARIFF = "tariff", "Tarif"
+        STOCK_MATERIAL = "stock_material", "Material stok"
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="energy_types")
+    code = models.SlugField(max_length=32)
+    name = models.CharField(max_length=80)
+    unit = models.CharField(max_length=20, help_text="Kode/satuan energi, misalnya kWh atau liter.")
+    price_label = models.CharField(max_length=100, help_text="Label harga yang ditampilkan, misalnya Rp/kWh.")
+    cost_method = models.CharField(max_length=20, choices=CostMethod.choices)
+    material = models.ForeignKey(
+        Material, null=True, blank=True, on_delete=models.PROTECT, related_name="energy_type_configs",
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["tenant", "code"], name="uniq_tenant_energy_type_code")]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        errors = {}
+        if self.cost_method == self.CostMethod.STOCK_MATERIAL:
+            if not self.material_id:
+                errors["material"] = "Pilih material energi untuk metode biaya stok."
+            elif self.material.tenant_id != self.tenant_id:
+                errors["material"] = "Material energi harus berasal dari tenant yang sama."
+            elif not self.material.is_active:
+                errors["material"] = "Material energi harus aktif."
+            elif self.material.kind != Material.Kind.ENERGY:
+                errors["material"] = "Material yang dipilih harus bertipe energi/bahan bakar."
+            elif self.material.unit.code != self.unit:
+                errors["material"] = "Satuan material harus sama dengan satuan jenis energi."
+        elif self.material_id:
+            errors["material"] = "Metode tarif tidak boleh memakai material stok."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous = type(self).objects.get(pk=self.pk)
+            critical_fields_changed = any(
+                getattr(previous, field) != getattr(self, field)
+                for field in ("code", "unit", "cost_method", "material_id")
+            )
+            if critical_fields_changed and (
+                self.rates.exists() or self.machines.exists() or self.usages.exists()
+            ):
+                raise ValueError("Satuan dan metode biaya jenis energi yang sudah dipakai tidak dapat diubah; buat jenis energi baru.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class EnergyTypeRate(models.Model):
+    """Tarif energi bertanggal; nilai yang dipakai transaksi disalin ke snapshot."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="energy_type_rates")
+    energy_type = models.ForeignKey(EnergyType, on_delete=models.PROTECT, related_name="rates")
+    rate_per_unit = models.DecimalField(max_digits=19, decimal_places=4, validators=[MinValueValidator(0)])
+    effective_from = models.DateField(default=timezone.localdate)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-effective_from", "energy_type__name", "-id"]
+        constraints = [models.UniqueConstraint(fields=["tenant", "energy_type", "effective_from"], name="uniq_tenant_energy_type_rate_date")]
+        indexes = [models.Index(fields=["tenant", "energy_type", "effective_from"])]
+
+    def clean(self):
+        if self.energy_type_id and self.energy_type.tenant_id != self.tenant_id:
+            raise ValidationError({"energy_type": "Jenis energi harus berasal dari tenant yang sama."})
+        if self.energy_type_id and self.energy_type.cost_method != EnergyType.CostMethod.TARIFF:
+            raise ValidationError({"energy_type": "Tarif hanya berlaku untuk jenis energi dengan metode tarif."})
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Tarif energi yang sudah dicatat tidak dapat diedit; buat tarif bertanggal baru.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Tarif energi tidak dapat dihapus; nonaktifkan jenis energi bila tidak digunakan lagi.")
+
+
 class MachineEnergyRate(models.Model):
     class EnergyType(models.TextChoices):
         ELECTRICITY = "electricity", "Listrik"
@@ -814,9 +1002,35 @@ class ProductionMachine(models.Model):
         CASH = "cash", "Tunai"
         CREDIT = "credit", "Kredit"
 
+    class EnergyMode(models.TextChoices):
+        NEEDS_MAPPING = "needs_mapping", "Perlu pemetaan"
+        TARIFF = "tariff", "Tarif"
+        STOCK_MATERIAL = "stock_material", "Material stok"
+        WITHOUT_ENERGY = "without_energy", "Tanpa energi"
+
+    class ConfigurationStatus(models.TextChoices):
+        NEEDS_MAPPING = "needs_mapping", "Perlu pemetaan"
+        READY = "ready", "Siap digunakan"
+
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="production_machines")
     name = models.CharField(max_length=120)
     category = models.CharField(max_length=20, choices=Category.choices)
+    category_config = models.ForeignKey(
+        ProductionMachineCategory, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="machines",
+    )
+    energy_type_config = models.ForeignKey(
+        EnergyType, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="machines",
+    )
+    energy_mode = models.CharField(max_length=20, choices=EnergyMode.choices, default=EnergyMode.NEEDS_MAPPING)
+    configuration_status = models.CharField(
+        max_length=20, choices=ConfigurationStatus.choices, default=ConfigurationStatus.NEEDS_MAPPING,
+    )
+    energy_consumption_per_hour = models.DecimalField(
+        max_digits=15, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(0)],
+    )
     energy_type = models.CharField(max_length=16, choices=MachineEnergyRate.EnergyType.choices, null=True, blank=True)
     motor_power = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True, validators=[MinValueValidator(0)])
     motor_power_hp = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True, validators=[MinValueValidator(0)])
@@ -844,6 +1058,7 @@ class ProductionMachine(models.Model):
     payment_type = models.CharField(max_length=10, choices=PaymentType.choices, default=PaymentType.CASH)
     acquisition_cost = models.DecimalField(max_digits=19, decimal_places=4, default=0, validators=[MinValueValidator(0)])
     useful_life_years = models.PositiveSmallIntegerField(null=True, blank=True)
+    useful_life_months = models.PositiveIntegerField(null=True, blank=True)
     residual_value = models.DecimalField(max_digits=19, decimal_places=4, default=0, validators=[MinValueValidator(0)])
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -851,7 +1066,13 @@ class ProductionMachine(models.Model):
 
     class Meta:
         ordering = ["name"]
-        constraints = [models.UniqueConstraint(fields=["tenant", "name"], name="uniq_tenant_production_machine_name")]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "name"], name="uniq_tenant_production_machine_name"),
+            models.CheckConstraint(
+                condition=models.Q(useful_life_months__isnull=True) | models.Q(useful_life_months__gt=0),
+                name="production_machine_useful_life_months_positive",
+            ),
+        ]
 
     def __str__(self):
         return self.name
@@ -875,8 +1096,44 @@ class ProductionMachine(models.Model):
             raise ValidationError({"fuel_rate_liters_per_hour": "Laju BBM tidak boleh negatif."})
         if self.load_factor is not None and not (Decimal("0") < self.load_factor <= Decimal("1")):
             raise ValidationError({"load_factor": "Faktor beban harus lebih dari 0 dan maksimal 1."})
+        if self.useful_life_months is not None and self.useful_life_months <= 0:
+            raise ValidationError({"useful_life_months": "Umur ekonomis harus lebih besar dari nol bulan."})
+        if self.category_config_id and self.category_config.tenant_id != self.tenant_id:
+            raise ValidationError({"category_config": "Kategori mesin harus berasal dari tenant yang sama."})
+        if self.energy_type_config_id and self.energy_type_config.tenant_id != self.tenant_id:
+            raise ValidationError({"energy_type_config": "Jenis energi harus berasal dari tenant yang sama."})
+        if self.configuration_status == self.ConfigurationStatus.READY:
+            if not self.category_config_id or not self.category_config.is_active:
+                raise ValidationError({"category_config": "Pemetaan kategori aktif wajib untuk mesin siap digunakan."})
+            if self.energy_mode == self.EnergyMode.WITHOUT_ENERGY:
+                if self.energy_type_config_id or self.energy_consumption_per_hour not in (None, Decimal("0")):
+                    raise ValidationError("Mesin tanpa energi tidak boleh memiliki jenis atau konsumsi energi.")
+            elif self.energy_mode in (self.EnergyMode.TARIFF, self.EnergyMode.STOCK_MATERIAL):
+                if not self.energy_type_config_id or not self.energy_type_config.is_active:
+                    raise ValidationError({"energy_type_config": "Jenis energi aktif wajib untuk mode biaya ini."})
+                expected_method = (
+                    EnergyType.CostMethod.TARIFF if self.energy_mode == self.EnergyMode.TARIFF
+                    else EnergyType.CostMethod.STOCK_MATERIAL
+                )
+                if self.energy_type_config.cost_method != expected_method:
+                    raise ValidationError({"energy_type_config": "Metode biaya tidak sesuai dengan mode energi mesin."})
+                if self.energy_consumption_per_hour is None or self.energy_consumption_per_hour <= 0:
+                    raise ValidationError({"energy_consumption_per_hour": "Konsumsi energi per jam harus lebih besar dari nol."})
+                if (
+                    self.category_config.process_function in {
+                        ProductionMachineCategory.ProcessFunction.MIXING,
+                        ProductionMachineCategory.ProcessFunction.LOGGING,
+                        ProductionMachineCategory.ProcessFunction.INOCULATION,
+                    }
+                    and (self.throughput_baglogs_per_hour is None or self.throughput_baglogs_per_hour <= 0)
+                ):
+                    raise ValidationError({"throughput_baglogs_per_hour": "Throughput positif wajib untuk mesin berenergi pada Mixing, Logging, dan Inokulasi."})
+            else:
+                raise ValidationError({"energy_mode": "Mode energi mesin belum dipetakan."})
 
     def save(self, *args, **kwargs):
+        if self.useful_life_years is not None:
+            self.useful_life_months = self.useful_life_years * 12 if self.useful_life_years > 0 else None
         if self.energy_type == MachineEnergyRate.EnergyType.ELECTRICITY:
             self.energy_unit = "kWh"
         elif self.energy_type in {MachineEnergyRate.EnergyType.GASOLINE, MachineEnergyRate.EnergyType.DIESEL}:
@@ -908,6 +1165,10 @@ class SterilizationRun(models.Model):
     total_cost = models.DecimalField(max_digits=19, decimal_places=4, default=0)
     reject_memo = models.DecimalField(max_digits=19, decimal_places=4, default=0)
     cost_per_baglog = models.DecimalField(max_digits=19, decimal_places=4, default=0)
+    duration_hours = models.DecimalField(
+        max_digits=8, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
     note = models.CharField(max_length=240, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="sterilization_runs_created")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -921,6 +1182,7 @@ class SterilizationRun(models.Model):
             models.CheckConstraint(condition=models.Q(loaded_count__gt=0), name="sterilization_loaded_positive"),
             models.CheckConstraint(condition=models.Q(reject_count__lte=models.F("loaded_count")), name="sterilization_reject_lte_loaded"),
             models.CheckConstraint(condition=models.Q(good_count=models.F("loaded_count") - models.F("reject_count")), name="sterilization_good_matches_counts"),
+            models.CheckConstraint(condition=models.Q(duration_hours__isnull=True) | models.Q(duration_hours__gt=0), name="sterilization_duration_positive"),
         ]
         indexes = [models.Index(fields=["tenant", "process_date"])]
 
@@ -1408,7 +1670,7 @@ class BaglogReservation(models.Model):
             raise ValueError("Pesanan, lot, dan rak harus berasal dari tenant yang sama.")
         if allocation.variety_id != self.order_line.variety_id or rack.location.kind != BaglogLocation.Kind.KUMBUNG:
             raise ValueError("Reservasi harus memakai lot dengan jenis yang diminta pada rak Kumbung.")
-        from .domain.baglog_racks import baglog_readiness
+        from .domain.inventory.baglog import baglog_readiness
         if baglog_readiness(allocation)["readiness_status"] != "ready":
             raise ValueError("Hanya baglog yang diperkirakan siap di Kumbung dapat dicadangkan.")
         physical = sum(BaglogRackStockMovement.objects.filter(
@@ -1880,3 +2142,264 @@ class ProductionOverheadAllocation(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Alokasi overhead tidak dapat dihapus.")
+
+
+class MachineUsage(models.Model):
+    """Snapshot biaya mesin per dokumen produksi; tidak mengubah agregat fase sendiri."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="machine_usages")
+    machine = models.ForeignKey(ProductionMachine, on_delete=models.PROTECT, related_name="usages")
+    mixing_batch = models.ForeignKey(
+        MixingBatch, null=True, blank=True, on_delete=models.PROTECT, related_name="machine_usages",
+    )
+    logging = models.ForeignKey(
+        BaglogLogging, null=True, blank=True, on_delete=models.PROTECT, related_name="machine_usages",
+    )
+    sterilization_run = models.ForeignKey(
+        SterilizationRun, null=True, blank=True, on_delete=models.PROTECT, related_name="machine_usages",
+    )
+    inoculation_run = models.ForeignKey(
+        InoculationRun, null=True, blank=True, on_delete=models.PROTECT, related_name="machine_usages",
+    )
+    process_function = models.CharField(max_length=20, choices=ProductionMachineCategory.ProcessFunction.choices)
+    process_date = models.DateField()
+    process_quantity = models.PositiveIntegerField(null=True, blank=True)
+    throughput_baglogs_per_hour = models.DecimalField(max_digits=15, decimal_places=4, null=True, blank=True)
+    machine_name = models.CharField(max_length=120)
+    category_name = models.CharField(max_length=80)
+    energy_mode = models.CharField(max_length=20, choices=ProductionMachine.EnergyMode.choices)
+    energy_type = models.ForeignKey(EnergyType, null=True, blank=True, on_delete=models.PROTECT, related_name="usages")
+    energy_type_name = models.CharField(max_length=80, blank=True)
+    energy_unit = models.CharField(max_length=20, blank=True)
+    consumption_per_hour = models.DecimalField(max_digits=15, decimal_places=6, null=True, blank=True)
+    duration_hours = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    energy_quantity = models.DecimalField(max_digits=15, decimal_places=4, default=0)
+    energy_rate = models.ForeignKey(
+        EnergyTypeRate, null=True, blank=True, on_delete=models.PROTECT, related_name="usages",
+    )
+    rate_per_unit = models.DecimalField(max_digits=19, decimal_places=4, null=True, blank=True)
+    rate_effective_from = models.DateField(null=True, blank=True)
+    material = models.ForeignKey(Material, null=True, blank=True, on_delete=models.PROTECT, related_name="machine_usages")
+    material_movement = models.OneToOneField(
+        MaterialMovement, null=True, blank=True, on_delete=models.PROTECT, related_name="machine_usage",
+    )
+    material_name = models.CharField(max_length=120, blank=True)
+    material_unit = models.CharField(max_length=20, blank=True)
+    material_average_unit_cost = models.DecimalField(max_digits=27, decimal_places=8, null=True, blank=True)
+    total_cost = models.DecimalField(max_digits=19, decimal_places=4, default=0)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="machine_usages_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["process_date", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["mixing_batch", "machine"], condition=models.Q(mixing_batch__isnull=False),
+                name="uniq_machine_usage_mixing_machine",
+            ),
+            models.UniqueConstraint(
+                fields=["logging", "machine"], condition=models.Q(logging__isnull=False),
+                name="uniq_machine_usage_logging_machine",
+            ),
+            models.UniqueConstraint(
+                fields=["sterilization_run", "machine"], condition=models.Q(sterilization_run__isnull=False),
+                name="uniq_machine_usage_sterilization_machine",
+            ),
+            models.UniqueConstraint(
+                fields=["inoculation_run", "machine"], condition=models.Q(inoculation_run__isnull=False),
+                name="uniq_machine_usage_inoculation_machine",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(mixing_batch__isnull=False, logging__isnull=True, sterilization_run__isnull=True, inoculation_run__isnull=True)
+                    | models.Q(mixing_batch__isnull=True, logging__isnull=False, sterilization_run__isnull=True, inoculation_run__isnull=True)
+                    | models.Q(mixing_batch__isnull=True, logging__isnull=True, sterilization_run__isnull=False, inoculation_run__isnull=True)
+                    | models.Q(mixing_batch__isnull=True, logging__isnull=True, sterilization_run__isnull=True, inoculation_run__isnull=False)
+                ),
+                name="machine_usage_one_document",
+            ),
+            models.CheckConstraint(condition=models.Q(process_quantity__isnull=True) | models.Q(process_quantity__gt=0), name="machine_usage_process_quantity_positive"),
+            models.CheckConstraint(condition=models.Q(throughput_baglogs_per_hour__isnull=True) | models.Q(throughput_baglogs_per_hour__gt=0), name="machine_usage_throughput_positive"),
+            models.CheckConstraint(condition=models.Q(energy_quantity__gte=0), name="machine_usage_energy_nonnegative"),
+            models.CheckConstraint(condition=models.Q(total_cost__gte=0), name="machine_usage_cost_nonnegative"),
+            models.CheckConstraint(condition=models.Q(duration_hours__isnull=True) | models.Q(duration_hours__gt=0), name="machine_usage_duration_positive"),
+            models.CheckConstraint(condition=models.Q(consumption_per_hour__isnull=True) | models.Q(consumption_per_hour__gt=0), name="machine_usage_consumption_positive"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        energy_mode=ProductionMachine.EnergyMode.TARIFF,
+                        energy_type__isnull=False, energy_rate__isnull=False, rate_per_unit__isnull=False,
+                        rate_effective_from__isnull=False,
+                        material__isnull=True, material_movement__isnull=True, material_average_unit_cost__isnull=True,
+                    )
+                    | models.Q(
+                        energy_mode=ProductionMachine.EnergyMode.STOCK_MATERIAL,
+                        energy_type__isnull=False, energy_rate__isnull=True, rate_per_unit__isnull=True,
+                        rate_effective_from__isnull=True,
+                        material__isnull=False, material_movement__isnull=False, material_average_unit_cost__isnull=False,
+                    )
+                    | models.Q(
+                        energy_mode=ProductionMachine.EnergyMode.WITHOUT_ENERGY,
+                        energy_type__isnull=True, energy_rate__isnull=True, rate_per_unit__isnull=True,
+                        rate_effective_from__isnull=True,
+                        material__isnull=True, material_movement__isnull=True, material_average_unit_cost__isnull=True,
+                        energy_quantity=0, total_cost=0,
+                    )
+                ),
+                name="machine_usage_one_energy_cost_source",
+            ),
+        ]
+        indexes = [models.Index(fields=["tenant", "process_date"])]
+
+    def clean(self):
+        errors = {}
+        documents = [
+            ("mixing", self.mixing_batch),
+            ("logging", self.logging),
+            ("sterilization", self.sterilization_run),
+            ("inoculation", self.inoculation_run),
+        ]
+        selected = [(function, document) for function, document in documents if document is not None]
+        if len(selected) != 1:
+            errors["mixing_batch"] = "Tepat satu dokumen proses harus dipilih."
+        elif selected[0][0] != self.process_function:
+            errors["process_function"] = "Fungsi proses tidak sesuai dengan dokumen yang dipilih."
+        if selected:
+            document = selected[0][1]
+            if document.tenant_id != self.tenant_id:
+                errors["tenant"] = "Dokumen proses harus berasal dari tenant yang sama."
+            if document.process_date != self.process_date:
+                errors["process_date"] = "Tanggal pemakaian mesin harus sama dengan tanggal dokumen proses."
+            if self.sterilization_run_id and document.machine_id != self.machine_id:
+                errors["machine"] = "Mesin snapshot harus sama dengan mesin pada run Sterilisasi."
+            if self.inoculation_run_id and document.machine_id != self.machine_id:
+                errors["machine"] = "Mesin snapshot harus sama dengan mesin pada run Inokulasi."
+            expected_quantities = {
+                "mixing": getattr(document, "estimated_baglog_count", None),
+                "logging": getattr(document, "baglog_count", None),
+                "sterilization": getattr(document, "loaded_count", None),
+                "inoculation": getattr(document, "baglog_count", None),
+            }
+            expected_quantity = expected_quantities.get(self.process_function)
+            if expected_quantity is None:
+                errors["process_function"] = "Fungsi pemakaian mesin harus sesuai dengan fase dokumen."
+            elif self.process_quantity != expected_quantity:
+                errors["process_quantity"] = "Jumlah proses snapshot tidak sesuai dengan dokumen."
+            if self.sterilization_run_id and self.duration_hours != document.duration_hours:
+                errors["duration_hours"] = "Durasi snapshot harus sama dengan durasi run Sterilisasi."
+        if self.rate_per_unit is not None and self.rate_per_unit < 0:
+            errors["rate_per_unit"] = "Tarif energi tidak boleh negatif."
+        if self.material_average_unit_cost is not None and self.material_average_unit_cost < 0:
+            errors["material_average_unit_cost"] = "Biaya rata-rata material tidak boleh negatif."
+        if self.machine_id:
+            machine = self.machine
+            if machine.tenant_id != self.tenant_id:
+                errors["machine"] = "Mesin harus berasal dari tenant yang sama."
+            if machine.configuration_status != ProductionMachine.ConfigurationStatus.READY:
+                errors["machine"] = "Mesin yang belum dipetakan tidak dapat dipakai pada transaksi baru."
+            if not machine.category_config_id or not machine.category_config.is_active:
+                errors["category_name"] = "Mesin siap digunakan harus memiliki kategori aktif."
+            elif machine.category_config.process_function != self.process_function:
+                errors["process_function"] = "Fungsi mesin tidak sesuai dengan dokumen proses."
+            if machine.name != self.machine_name:
+                errors["machine_name"] = "Snapshot nama mesin tidak sesuai dengan mesin yang dipilih."
+            if machine.category_config_id and machine.category_config.name != self.category_name:
+                errors["category_name"] = "Snapshot kategori tidak sesuai dengan konfigurasi mesin."
+            if machine.energy_mode != self.energy_mode:
+                errors["energy_mode"] = "Mode energi snapshot tidak sesuai dengan konfigurasi mesin."
+            if machine.energy_mode == ProductionMachine.EnergyMode.WITHOUT_ENERGY:
+                if self.energy_type_id or self.energy_rate_id or self.rate_per_unit is not None or self.rate_effective_from is not None or self.material_id or self.material_movement_id or self.material_average_unit_cost is not None:
+                    errors["energy_mode"] = "Mesin tanpa energi tidak boleh memiliki sumber biaya energi."
+                if self.energy_quantity != 0 or self.total_cost != 0 or self.energy_type_name or self.energy_unit or self.consumption_per_hour is not None:
+                    errors["energy_quantity"] = "Mesin tanpa energi tidak boleh memiliki konsumsi atau biaya energi."
+            elif self.energy_type_id:
+                energy_type = self.energy_type
+                if energy_type.tenant_id != self.tenant_id or machine.energy_type_config_id != energy_type.pk or not energy_type.is_active:
+                    errors["energy_type"] = "Jenis energi aktif harus sesuai dengan mesin dan tenant yang sama."
+                if energy_type.name != self.energy_type_name or energy_type.unit != self.energy_unit:
+                    errors["energy_type_name"] = "Snapshot jenis energi atau satuan tidak sesuai."
+                if self.consumption_per_hour != machine.energy_consumption_per_hour:
+                    errors["consumption_per_hour"] = "Snapshot konsumsi per jam tidak sesuai dengan konfigurasi mesin."
+                if self.process_function != ProductionMachineCategory.ProcessFunction.STERILIZATION:
+                    if (
+                        not self.process_quantity or not self.throughput_baglogs_per_hour
+                        or self.throughput_baglogs_per_hour != machine.throughput_baglogs_per_hour
+                    ):
+                        errors["throughput_baglogs_per_hour"] = "Throughput dan jumlah proses snapshot wajib sesuai konfigurasi mesin."
+                    elif self.duration_hours:
+                        expected_duration = (Decimal(self.process_quantity) / self.throughput_baglogs_per_hour).quantize(
+                            Decimal("0.01"), rounding=ROUND_HALF_UP,
+                        )
+                        if self.duration_hours != expected_duration:
+                            errors["duration_hours"] = "Durasi harus sama dengan jumlah baglog dibagi throughput."
+                if not self.duration_hours or self.duration_hours <= 0:
+                    errors["duration_hours"] = "Durasi proses wajib lebih besar dari nol untuk mesin berenergi."
+                if self.energy_quantity <= 0:
+                    errors["energy_quantity"] = "Konsumsi energi harus lebih besar dari nol."
+                elif self.duration_hours and self.consumption_per_hour:
+                    expected_quantity = (self.duration_hours * self.consumption_per_hour).quantize(
+                        Decimal("0.0001"), rounding=ROUND_HALF_UP,
+                    )
+                    if self.energy_quantity != expected_quantity:
+                        errors["energy_quantity"] = "Jumlah energi harus sama dengan konsumsi per jam dikali durasi."
+                if self.energy_mode == ProductionMachine.EnergyMode.TARIFF:
+                    if energy_type.cost_method != EnergyType.CostMethod.TARIFF:
+                        errors["energy_type"] = "Jenis energi mesin harus memakai metode tarif."
+                    if not self.energy_rate_id or self.energy_rate.energy_type_id != energy_type.pk or self.energy_rate.tenant_id != self.tenant_id:
+                        errors["energy_rate"] = "Tarif harus berasal dari jenis energi dan tenant yang sama."
+                    elif (
+                        self.energy_rate.effective_from > self.process_date
+                        or self.rate_per_unit != self.energy_rate.rate_per_unit
+                        or self.rate_effective_from != self.energy_rate.effective_from
+                    ):
+                        errors["rate_per_unit"] = "Snapshot tarif harus sama dengan tarif dan tanggal yang berlaku pada proses."
+                    if self.material_id or self.material_movement_id or self.material_average_unit_cost is not None:
+                        errors["material"] = "Metode tarif tidak boleh mengurangi material stok."
+                    elif self.energy_rate_id and self.rate_per_unit is not None:
+                        expected_cost = (self.energy_quantity * self.rate_per_unit).quantize(
+                            Decimal("0.0001"), rounding=ROUND_HALF_UP,
+                        )
+                        if self.total_cost != expected_cost:
+                            errors["total_cost"] = "Biaya snapshot harus sama dengan jumlah energi dikali tarif."
+                elif self.energy_mode == ProductionMachine.EnergyMode.STOCK_MATERIAL:
+                    if self.energy_type.cost_method != EnergyType.CostMethod.STOCK_MATERIAL:
+                        errors["energy_type"] = "Jenis energi stok harus memakai metode material stok."
+                    if not self.material_id or not self.material_movement_id or self.material_average_unit_cost is None:
+                        errors["material"] = "Metode stok wajib memiliki material, pergerakan, dan snapshot biaya rata-rata."
+                    elif self.material_id != energy_type.material_id or self.material.tenant_id != self.tenant_id:
+                        errors["material"] = "Material pemakaian harus sesuai konfigurasi energi tenant."
+                    elif self.material_name != self.material.name or self.material_unit != self.material.unit.code:
+                        errors["material_name"] = "Snapshot material atau satuan tidak sesuai."
+                    if self.material_movement_id:
+                        movement = self.material_movement
+                        if (
+                            movement.tenant_id != self.tenant_id or movement.material_id != self.material_id
+                            or movement.kind != MaterialMovement.Kind.CONSUMPTION
+                            or movement.quantity_delta != -self.energy_quantity
+                            or movement.unit_cost != self.material_average_unit_cost
+                        ):
+                            errors["material_movement"] = "Pergerakan stok tidak sesuai dengan snapshot pemakaian energi."
+                    if self.energy_rate_id or self.rate_per_unit is not None:
+                        errors["energy_rate"] = "Metode stok tidak boleh memiliki tarif energi."
+                    elif self.material_average_unit_cost is not None:
+                        expected_cost = (self.energy_quantity * self.material_average_unit_cost).quantize(
+                            Decimal("0.0001"), rounding=ROUND_HALF_UP,
+                        )
+                        if self.total_cost != expected_cost:
+                            errors["total_cost"] = "Biaya snapshot harus sama dengan jumlah energi dikali biaya rata-rata material."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Snapshot pemakaian mesin tidak dapat diedit.")
+        if self.energy_rate_id and self.rate_effective_from is None:
+            self.rate_effective_from = self.energy_rate.effective_from
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Snapshot pemakaian mesin tidak dapat dihapus.")

@@ -7,20 +7,22 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 from ..forms import MaterialForm, StockMovementForm
-from ..forms.purchase import (
+from ..forms.validation import validation_message
+from ..forms.inventory.material_purchases import (
     MAX_PURCHASE_LINES, MaterialPurchaseForm, MaterialPurchaseLineForm,
     MaterialPurchasePaymentForm,
 )
 from ..models import Material, MaterialBalance, MaterialMovement, MaterialPurchase, Membership
 from ..services import feature_enabled
-from ..domain.material_import import confirm_import, make_template, preview_workbook, sign_preview
-from ..domain.material_stock import post_material_movement
-from ..domain.purchases import (
+from ..domain.inventory.material_import import confirm_import, make_template, preview_workbook, sign_preview
+from ..domain.inventory.material_purchases import (
     create_purchase_draft, pay_purchase, purchase_remaining, purchase_total,
     receive_purchase,
 )
+from ..domain.inventory.material_stock import post_material_movement
 from .common import initialize_material_phases, initialize_material_uses, form_page, save_form, paginate, metrics as build_metrics
 from .access import tenant_required, tenant_role_required
 
@@ -229,7 +231,9 @@ def material_purchase_create(request):
             messages.success(request, f"Draft pembelian {purchase.reference or '#' + str(purchase.pk)} berhasil dibuat. Stok belum bertambah.")
             return redirect("material-purchases")
     if not rows and not line_errors:
-        line_forms[0].add_error(None, "Tambahkan minimal satu baris material pembelian.")
+        line_forms[0].add_error(None, validation_message(
+            "rows.minimum", item="satu baris material", context="dalam pembelian",
+        ))
     if not header_valid or line_errors or not rows or save_error:
         messages.error(request, "Draft pembelian belum tersimpan. Periksa kembali data pada formulir.")
     return render(request, "tenancy/materials/purchases.html", _material_purchases_context(
@@ -298,6 +302,12 @@ def material_create(request):
     initialize_material_uses(request.tenant)
     initialize_material_phases(request.tenant)
     form = MaterialForm(request.POST or None, tenant=request.tenant)
+    if request.method == "POST" and form.is_valid() and form.cleaned_data.get("opening_stock", Decimal("0")) > 0:
+        from finance.api import material_opening_setup_error
+
+        setup_error = material_opening_setup_error(request.tenant, timezone.localdate(), user=request.user)
+        if setup_error:
+            form.add_error("opening_stock", setup_error)
 
     def save_material(valid_form):
         with transaction.atomic():

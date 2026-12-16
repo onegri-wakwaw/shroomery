@@ -1,3 +1,5 @@
+"""Form akun, tenant, katalog, material, dan konfigurasi produksi."""
+
 from decimal import Decimal
 
 from django import forms
@@ -594,6 +596,11 @@ class StockMovementForm(forms.ModelForm):
     def __init__(self, *args, tenant=None, **kwargs):
         super().__init__(*args, **kwargs)
         style_fields(self)
+        self.tenant = tenant
+        self.fields["material"].queryset = (
+            Material.objects.filter(tenant=tenant, is_active=True)
+            if tenant else Material.objects.none()
+        )
         self.fields["unit_cost"].label = "Biaya aktual per unit (stok masuk)"
         self.fields["unit_cost"].required = False
         self.fields["unit_cost"].help_text = "Harga aktual untuk saldo awal/pembelian; pada penyesuaian masuk boleh kosong. Untuk stok keluar, biaya rata-rata berjalan ditentukan otomatis."
@@ -606,5 +613,3 @@ class StockMovementForm(forms.ModelForm):
         if kind in {MaterialMovement.Kind.CONSUMPTION, MaterialMovement.Kind.ADJUSTMENT_OUT}:
             cleaned["unit_cost"] = Decimal("0")
         return cleaned
-        if tenant:
-            self.fields["material"].queryset = Material.objects.filter(tenant=tenant, is_active=True)

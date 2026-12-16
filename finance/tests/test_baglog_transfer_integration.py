@@ -8,8 +8,8 @@ from django.utils import timezone
 from finance.api import post_baglog_transfer
 from finance.models import FinanceSetting, JournalEntry, JournalLine
 from finance.services import close_period, get_open_period, initialize_tenant, post_journal
-from tenancy.domain.baglog_racks import move_baglog_to_rack, transfer_baglog_to_kumbung
-from tenancy.domain.material_stock import post_material_movement
+from tenancy.domain.inventory.baglog import move_baglog_to_rack, transfer_baglog_to_kumbung
+from tenancy.domain.inventory.material_stock import post_material_movement
 from tenancy.management.commands.kosongkan_produksi import _hapus_jurnal_produksi
 from tenancy.models import (
     BaglogLocation, BaglogRack, BaglogRackStockMovement,
@@ -106,8 +106,19 @@ class BaglogTransferFinanceTests(TestCase):
         with self.assertRaisesMessage(CommandError, "Jurnal produksi berikut sudah diposting"):
             _hapus_jurnal_produksi([self.tenant], MaterialMovement.objects.none())
 
-    def test_transfer_without_finance_setup_is_skipped(self):
+    def test_transfer_without_finance_feature_is_skipped(self):
         other = Tenant.objects.create(name="Tanpa Transfer", slug="tanpa-transfer", status=Tenant.Status.ACTIVE)
+        Membership.objects.create(user=self.owner, tenant=other, role=Membership.Role.OWNER)
+
+        self.assertIsNone(post_baglog_transfer(
+            tenant=other, transfer_id=1, date_value=self.today,
+            quantity=1, remaining_quantity=1, user=self.owner,
+        ))
+        self.assertFalse(FinanceSetting.objects.filter(tenant=other).exists())
+        self.assertFalse(JournalEntry.objects.filter(tenant=other).exists())
+
+    def test_transfer_auto_initializes_ledger_but_posts_nothing_without_wip(self):
+        other = Tenant.objects.create(name="Transfer Auto", slug="transfer-auto", status=Tenant.Status.ACTIVE)
         Membership.objects.create(user=self.owner, tenant=other, role=Membership.Role.OWNER)
         Subscription.objects.create(tenant=other, plan=Plan.objects.get(code=Plan.Code.BASIC), status=Subscription.Status.ACTIVE)
 
@@ -115,7 +126,7 @@ class BaglogTransferFinanceTests(TestCase):
             tenant=other, transfer_id=1, date_value=self.today,
             quantity=1, remaining_quantity=1, user=self.owner,
         ))
-        self.assertFalse(FinanceSetting.objects.filter(tenant=other).exists())
+        self.assertTrue(FinanceSetting.objects.filter(tenant=other).exists())
         self.assertFalse(JournalEntry.objects.filter(tenant=other).exists())
 
 

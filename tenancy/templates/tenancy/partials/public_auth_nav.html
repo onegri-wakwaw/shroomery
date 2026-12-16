@@ -1,0 +1,20 @@
+<header class="guest-auth-nav absolute inset-x-0 top-0 z-10">
+  <div class="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-5 lg:px-8">
+    <a href="{% url 'home' %}" class="group flex items-center gap-3" aria-label="Miselium — beranda">
+      <span class="guest-auth-logo grid h-10 w-10 place-items-center rounded-2xl transition duration-300 group-hover:-rotate-6 group-hover:scale-105">
+        {% include 'tenancy/partials/brand_mark.html' with size='h-6 w-6' %}
+      </span>
+      <span class="leading-none">
+        <span class="block text-base font-extrabold tracking-tight text-fg">MISELIUM</span>
+        <span class="mt-1 block text-[9px] font-bold uppercase tracking-[.2em] text-fg-subtle">Farm management</span>
+      </span>
+    </a>
+    <nav class="flex items-center gap-2">
+      <a href="{% url 'home' %}" class="hidden rounded-full px-4 py-2 text-sm font-bold text-fg-muted transition hover:bg-surface-raised sm:inline-flex">Kembali ke beranda</a>
+      <button type="button" @click="dark = !dark" class="grid h-10 w-10 place-items-center rounded-full border border-line bg-surface-raised/70 text-fg-muted transition hover:border-primary-line hover:text-primary" aria-label="Ganti tema terang atau gelap">
+        <span x-show="!dark" x-cloak>{% include 'tenancy/partials/icon.html' with name='moon' size='h-4 w-4' %}</span>
+        <span x-show="dark" x-cloak>{% include 'tenancy/partials/icon.html' with name='sun' size='h-4 w-4' %}</span>
+      </button>
+    </nav>
+  </div>
+</header>

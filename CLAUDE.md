@@ -27,21 +27,30 @@ Berkomunikasi dalam Bahasa Indonesia; UI dan pesan error juga Bahasa Indonesia.
 Jangan menyalin isi dokumen itu ke sini; tautkan. Jika dokumen dan kode
 bertentangan, kode + tes yang menang, lalu perbaiki dokumennya.
 
-## Struktur nyata
+## Struktur proyek
 
 ```text
-config/   settings.py, urls.py
-core/     Python murni: angka, inoculation, sterilization, material_costing,
-          machine_costing + tes
-tenancy/  aplikasi domain produksi: models, services, middleware, urls,
-          domain/ (alur produksi & stok), forms/, tests/,
-          view_modules/ (access, platform, settings, materials, machines,
-          customers, baglog, baglog_sales, production/*), templates, static
-finance/  aplikasi keuangan: COA, jurnal, periode, mapping, audit, saldo awal,
-          laporan, services, views, forms, templates, migrations, tests
-db/       SQL kanonik PostgreSQL — referensi, tidak dijalankan migrasi
-docs/     dokumen proyek (lihat docs/README.md)
+config/   konfigurasi Django, settings, dan perakitan URL
+core/     aturan hitung Python murni + tes; tidak bergantung pada Django
+tenancy/  aplikasi tenant: models, middleware, URL, API, dan katalog fitur
+  domain/production/  mixing, logging, mesin, sterilisasi, inokulasi, overhead
+  domain/inventory/  saldo material, pembelian, dan stok baglog/rak
+  domain/sales/      pesanan baglog, HPP penjualan, dan late cost
+  domain/reports/    laporan HPP dan periode
+  domain/tenants/    ekspor dan purge data tenant
+  forms/             validasi input; subpaket production/, inventory/, sales/
+  view_modules/      HTTP handlers per area; production/ per fase produksi
+  templates/ static/ UI server-rendered, CSS, JS, dan vendor
+  migrations/ tests/ skema Django dan pengujian domain/integrasi
+finance/  aplikasi buku besar, jurnal, laporan, API, migrasi, dan tes
+ db/      skema SQL PostgreSQL referensi, bukan sumber migrasi Django
+docs/     panduan, keputusan, status, dan rancangan proyek
 ```
+
+`tenancy.models` tetap menjadi API model publik Django agar app label dan
+migrasi stabil. Modul layanan lama langsung di bawah `tenancy.domain/` hanya
+shim impor kompatibilitas; kode baru memakai subpaket domain di atas.
+Dokumentasi docstring dan komunikasi proyek menggunakan Bahasa Indonesia.
 
 Tidak ada paket `produksi/`, `templates/` di akar, atau `static/js/angka.js`.
 Formatter angka ada di `tenancy/static/tenancy/app.js` (`window.Angka`).

@@ -55,7 +55,7 @@ class BaglogTests(_TenantApplicationTestCase):
     def test_baglog_readiness_uses_variety_incubation_days_and_exposes_unconfigured(self):
         from datetime import date
         from types import SimpleNamespace
-        from ..domain.baglog_racks import baglog_readiness
+        from ..domain.inventory.baglog import baglog_readiness
 
         today = date(2026, 11, 28)
         allocation = SimpleNamespace(
@@ -108,7 +108,7 @@ class BaglogTests(_TenantApplicationTestCase):
         self.assertEqual(inoculation.parent_id, production.pk)
 
     def test_inoculation_run_charges_selected_machine_overhead_by_input_baglog(self):
-        from ..domain.inoculation_runs import create_inoculation_run
+        from ..domain.production.inoculation import create_inoculation_run
 
         use = self.tenant.material_uses.create(code="baglog", name="Baglog")
         phase = self.tenant.material_phases.create(code="inoculation", name="Inokulasi")
@@ -119,7 +119,7 @@ class BaglogTests(_TenantApplicationTestCase):
         variety = Variety.objects.create(tenant=self.tenant, name="Tiram Mesin", code="tiram-mesin")
         self._make_logging_lot(number="LG-INOC-MACHINE", baglog_count=1000, mixing_cost="850000", logging_cost="0")
         steamer = self._make_steamer(capacity=1000)
-        from ..domain.sterilization_runs import create_sterilization_run
+        from ..domain.production.sterilization import create_sterilization_run
         sterilized = create_sterilization_run(tenant=self.tenant, user=self.owner, process_date=timezone.localdate(), machine_id=steamer.pk, reject_count=0)
         machine = ProductionMachine.objects.create(
             tenant=self.tenant, name="Laminar Inokulasi", category=ProductionMachine.Category.INOCULATION,
@@ -150,7 +150,7 @@ class BaglogTests(_TenantApplicationTestCase):
 
     def test_baglog_sales_order_reserves_kumbung_stock_fulfills_and_calculates_partial_payment(self):
         from datetime import timedelta
-        from ..domain.baglog_sales import (
+        from ..domain.sales.baglog_orders import (
             confirm_baglog_order, create_baglog_order, fulfill_baglog_order,
             invoice_balance, record_baglog_payment,
         )
@@ -211,7 +211,7 @@ class BaglogTests(_TenantApplicationTestCase):
         self.assertEqual(BaglogPayment.objects.filter(invoice=invoice).count(), 2)
 
     def test_baglog_sales_cancellation_releases_reservations_and_cross_tenant_reads_are_blocked(self):
-        from ..domain.baglog_sales import confirm_baglog_order, create_baglog_order, reject_or_cancel_baglog_order
+        from ..domain.sales.baglog_orders import confirm_baglog_order, create_baglog_order, reject_or_cancel_baglog_order
 
         variety, allocation, rack = self._make_ready_baglog_stock(count=10)
         customer = Customer.objects.create(name="Pembeli A")
@@ -243,7 +243,7 @@ class BaglogTests(_TenantApplicationTestCase):
         self.assertEqual(order.status, BaglogOrder.Status.CANCELLED)
 
     def test_baglog_sales_rejects_tenant_customer_and_variety_crossing(self):
-        from ..domain.baglog_sales import create_baglog_order
+        from ..domain.sales.baglog_orders import create_baglog_order
 
         variety = Variety.objects.create(tenant=self.tenant, name="Jenis Harga", code="jenis-harga")
         foreign_variety = Variety.objects.create(tenant=self.other_tenant, name="Jenis Asing Harga", code="jenis-asing-harga")
@@ -274,6 +274,45 @@ class BaglogTests(_TenantApplicationTestCase):
         self.assertEqual(order_response.status_code, 302)
         self.assertEqual(BaglogOrder.objects.filter(tenant=self.tenant).count(), 1)
 
+    def test_baglog_order_lines_use_shared_contextual_validation(self):
+        from ..forms.sales.baglog import BaglogOrderLineFormSet
+
+        variety = Variety.objects.create(tenant=self.tenant, name="Tiram Validasi", code="tiram-validasi")
+        base = {
+            "lines-TOTAL_FORMS": "2", "lines-INITIAL_FORMS": "0",
+            "lines-MIN_NUM_FORMS": "0", "lines-MAX_NUM_FORMS": "10",
+        }
+
+        partial = BaglogOrderLineFormSet({
+            **base, "lines-0-variety": str(variety.pk), "lines-0-quantity": "",
+            "lines-1-variety": "", "lines-1-quantity": "",
+        }, prefix="lines", form_kwargs={"tenant": self.tenant})
+        self.assertFalse(partial.is_valid())
+        self.assertEqual(
+            partial.forms[0].non_field_errors()[0],
+            "Baris 1: Lengkapi jenis jamur dan jumlah, atau kosongkan baris ini.",
+        )
+
+        duplicate = BaglogOrderLineFormSet({
+            **base, "lines-0-variety": str(variety.pk), "lines-0-quantity": "5",
+            "lines-1-variety": str(variety.pk), "lines-1-quantity": "3",
+        }, prefix="lines", form_kwargs={"tenant": self.tenant})
+        self.assertFalse(duplicate.is_valid())
+        self.assertEqual(
+            duplicate.non_form_errors()[0],
+            "Jenis jamur Tiram Validasi hanya boleh muncul satu kali dalam pesanan.",
+        )
+
+        empty = BaglogOrderLineFormSet({
+            **base, "lines-0-variety": "", "lines-0-quantity": "",
+            "lines-1-variety": "", "lines-1-quantity": "",
+        }, prefix="lines", form_kwargs={"tenant": self.tenant})
+        self.assertFalse(empty.is_valid())
+        self.assertEqual(
+            empty.non_form_errors()[0],
+            "Tambahkan minimal satu jenis jamur dan jumlah baglog dalam pesanan.",
+        )
+
     def test_rack_code_prefix_uses_first_two_letters_consistently(self):
         from ..models import rack_code_prefix
 
@@ -303,7 +342,7 @@ class BaglogTests(_TenantApplicationTestCase):
         self.assertContains(response, "melebihi batas 999")
 
     def test_logging_auto_baglog_materials_use_configured_factor(self):
-        from ..forms.logging import BaglogLoggingForm
+        from ..forms.production.logging import BaglogLoggingForm
 
         version, _ = self._make_mixing_recipe()
         batch = MixingBatch.objects.create(

@@ -1,17 +1,19 @@
 """View fase Inoculation Produksi Baglog."""
 
+from decimal import Decimal
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.utils import timezone
-from ...forms.inoculation import InoculationPresetForm, InoculationRunForm
-from ...models import InoculationPreset, InoculationPresetLine, InoculationPresetVersion, InoculationRun, InoculationRunSource, Material, Membership, SterilizationRun, Variety
+from ...forms.production.inoculation import InoculationPresetForm, InoculationRunForm
+from ...models import InoculationPreset, InoculationPresetLine, InoculationPresetVersion, InoculationRun, InoculationRunSource, Material, Membership, ProductionMachine, ProductionMachineCategory, SterilizationRun, Variety
 from ...services import feature_enabled
-from ...domain.material_filters import inoculation_materials, inoculation_preset_materials
-from ...domain.inoculation_runs import create_inoculation_run
-from ...domain.machine_costs import machine_overhead_for
+from ...domain.inventory.material_filters import inoculation_materials, inoculation_preset_materials
+from ...domain.production.inoculation import create_inoculation_run
+from ...domain.production.machines import machine_cost_preview, prepare_machine_usage
 from ..access import tenant_required
 
 
@@ -194,12 +196,27 @@ def inoculation_home(request):
     preview_date = timezone.localdate()
     if inoculation_form.is_bound and getattr(inoculation_form, "cleaned_data", None):
         preview_date = inoculation_form.cleaned_data.get("process_date") or preview_date
-    inoculation_machine_costs = {
-        str(machine.pk): str(machine_overhead_for(
-            tenant=tenant, machine=machine, process_date=preview_date, baglog_quantity=1,
-        ))
-        for machine in inoculation_form.machines
-    }
+    inoculation_machine_costs = {}
+    for machine in inoculation_form.machines:
+        machine_cost = Decimal("0")
+        if machine.configuration_status == ProductionMachine.ConfigurationStatus.READY:
+            try:
+                preview = prepare_machine_usage(
+                    tenant=tenant, machine=machine,
+                    process_function=ProductionMachineCategory.ProcessFunction.INOCULATION,
+                    process_date=preview_date, process_quantity=1,
+                )
+            except ValueError:
+                preview = None
+            if preview is not None:
+                machine_cost = preview["total_cost"]
+        else:
+            preview = machine_cost_preview(
+                tenant=tenant, machine=machine, process_date=preview_date, baglog_quantity=1,
+            )
+            if preview:
+                machine_cost = preview["total_cost"]
+        inoculation_machine_costs[str(machine.pk)] = str(machine_cost)
     runs = list(
         InoculationRun.objects.filter(tenant=tenant)
         .select_related("source_run", "machine", "created_by")

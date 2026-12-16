@@ -1,16 +1,15 @@
 """View fase Sterilization Produksi Baglog."""
 
-from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.utils import timezone
-from ...forms.sterilization import SterilizationRunForm
+from ...forms.production.sterilization import SterilizationRunForm
 from ...models import Membership, BaglogLogging, MixingBatch, SterilizationRun
 from ...services import feature_enabled
-from ...domain.material_filters import sterilization_materials
-from ...domain.sterilization_runs import create_sterilization_run, source_cost_per_baglog
+from ...domain.inventory.material_filters import sterilization_materials
+from ...domain.production.sterilization import available_logging_queue, create_sterilization_run, source_cost_per_baglog
 from ..access import tenant_required
 
 
@@ -25,7 +24,13 @@ def sterilization_home(request):
         user=request.user, tenant=tenant, is_active=True,
         role__in=[Membership.Role.OWNER, Membership.Role.ADMIN, Membership.Role.MANAGER, Membership.Role.OPERATOR],
     ).exists()
-    form = SterilizationRunForm(tenant=tenant, initial={"process_date": timezone.localdate(), "reject_count": 0})
+    queue = available_logging_queue(tenant)
+    for item in queue:
+        item["source_cost_per_baglog"] = source_cost_per_baglog(item["logging"])
+    form = SterilizationRunForm(
+        tenant=tenant, queue=queue,
+        initial={"process_date": timezone.localdate(), "reject_count": 0},
+    )
     modal_open = False
     initial_rows = []
     if request.method == "POST":
@@ -33,7 +38,7 @@ def sterilization_home(request):
             return HttpResponseForbidden("Peran Anda tidak dapat mencatat Sterilisasi.")
         if request.POST.get("action") != "save_sterilization":
             return HttpResponseForbidden("Aksi Sterilisasi tidak dikenal.")
-        form = SterilizationRunForm(request.POST, tenant=tenant)
+        form = SterilizationRunForm(request.POST, tenant=tenant, queue=queue)
         if form.is_valid():
             try:
                 run = create_sterilization_run(
@@ -42,6 +47,8 @@ def sterilization_home(request):
                     machine_id=form.cleaned_data["machine"].pk,
                     reject_count=form.cleaned_data["reject_count"],
                     material_lines=form.material_lines,
+                    duration_hours=form.cleaned_data["duration_hours"],
+                    source_lines=form.source_lines,
                 )
             except ValueError as error:
                 form.add_error(None, str(error))
@@ -60,16 +67,6 @@ def sterilization_home(request):
                 "quantityError": " ".join(form.errors.get(f"material_qty_{index}", [])),
             })
 
-    loggings = list(
-        BaglogLogging.objects.filter(tenant=tenant).select_related("mixing_batch")
-        .prefetch_related("sterilization_inputs").order_by("process_date", "id")
-    )
-    queue = []
-    for logging in loggings:
-        used = sum(item.loaded_count for item in logging.sterilization_inputs.all())
-        remaining = logging.baglog_count - used
-        if remaining > 0:
-            queue.append({"logging": logging, "remaining": remaining})
     runs = list(
         SterilizationRun.objects.filter(tenant=tenant).select_related("machine", "created_by")
         .prefetch_related("inputs__logging__mixing_batch", "materials__material__unit").order_by("-process_date", "-id")[:100]
@@ -87,27 +84,6 @@ def sterilization_home(request):
         }
         for material in sterilization_material_list
     ]
-    available_by_logging = {item["logging"].pk: item["remaining"] for item in queue}
-    source_cost_by_logging = {
-        record.pk: source_cost_per_baglog(record)
-        for record in loggings
-    }
-    sterilization_preview_data = {}
-    for machine in machines:
-        loaded_count = min(machine.steamer_capacity, sum(available_by_logging.values()))
-        remaining_capacity = loaded_count
-        input_cost = Decimal("0")
-        for record in loggings:
-            amount = min(available_by_logging.get(record.pk, 0), remaining_capacity)
-            input_cost += Decimal(amount) * source_cost_by_logging[record.pk]
-            remaining_capacity -= amount
-            if remaining_capacity <= 0:
-                break
-        sterilization_preview_data[str(machine.pk)] = {
-            "capacity": machine.steamer_capacity,
-            "loaded_count": loaded_count,
-            "input_cost": str(input_cost),
-        }
     return render(request, "tenancy/production/sterilization.html", {
         "page_title": "Sterilisasi",
         "breadcrumbs": ["Produksi", "Produksi Baglog", "Sterilisasi"],
@@ -123,5 +99,4 @@ def sterilization_home(request):
         "machines": machines,
         "material_picker_options": material_picker_options,
         "initial_picker_rows": initial_rows,
-        "sterilization_preview_data": sterilization_preview_data,
     })

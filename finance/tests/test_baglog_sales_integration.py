@@ -10,7 +10,7 @@ from finance.services import initialize_tenant
 
 from tenancy.tests.base import *  # noqa: F401,F403
 from tenancy.tests.base import _TenantApplicationTestCase
-from tenancy.domain.baglog_sales import (
+from tenancy.domain.sales.baglog_orders import (
     confirm_baglog_order, create_baglog_order, fulfill_baglog_order,
     record_baglog_payment,
 )
@@ -106,7 +106,7 @@ class BaglogSaleJournalTest(_TenantApplicationTestCase):
             1,
         )
 
-    def test_journal_is_skipped_when_finance_setting_is_missing(self):
+    def test_journal_is_posted_when_finance_setting_is_auto_repaired(self):
         FinanceSetting.objects.filter(tenant=self.tenant).delete()
 
         invoice, _ = self._sale(count=100, fulfill=100)
@@ -115,8 +115,17 @@ class BaglogSaleJournalTest(_TenantApplicationTestCase):
             payment_date=timezone.localdate(), amount=Decimal("50000"),
         )
 
-        self.assertFalse(
-            JournalEntry.objects.filter(tenant=self.tenant).exists(),
+        self.assertTrue(FinanceSetting.objects.filter(tenant=self.tenant).exists())
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                tenant=self.tenant, source_type="baglog_invoice", source_id=str(invoice.pk),
+            ).count(),
+            1,
+        )
+        self.assertTrue(
+            JournalEntry.objects.filter(
+                tenant=self.tenant, source_type="baglog_payment",
+            ).exists(),
         )
 
     def test_payment_journal_moves_receivable_to_cash(self):

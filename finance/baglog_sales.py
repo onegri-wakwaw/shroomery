@@ -2,7 +2,7 @@
 
 from django.core.exceptions import ValidationError
 
-from .api import _error_text, _is_owner, _ledger_ready, _money
+from .api import _error_text, _is_owner, _ledger_gate, _money
 from .models import JournalEntry
 from .services import create_journal, mapping_account
 
@@ -28,7 +28,7 @@ def post_baglog_invoice(
     penyesuaian overhead belum dijurnal karena nilai finalnya baru diketahui
     saat tutup overhead.
     """
-    if not _ledger_ready(tenant):
+    if not _ledger_gate(tenant, user):
         return None
 
     amount = _money(total)
@@ -73,7 +73,7 @@ def post_baglog_invoice(
 
 def post_baglog_payment(*, tenant, payment_id, invoice_number, payment_date, amount, user=None):
     """Catat penerimaan kas dari pelanggan atas tagihan baglog."""
-    if not _ledger_ready(tenant):
+    if not _ledger_gate(tenant, user):
         return None
 
     amount = _money(amount)

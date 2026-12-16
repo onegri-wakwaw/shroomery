@@ -7,7 +7,7 @@ from .base import *  # noqa: F401,F403
 class LoggingTests(_TenantApplicationTestCase):
 
     def test_logging_material_filter_matches_all_requested_criteria_and_tenant(self):
-        from ..domain.material_filters import logging_materials
+        from ..domain.inventory.material_filters import logging_materials
 
         baglog = self.tenant.material_uses.create(code="baglog", name="Baglog")
         both = self.tenant.material_uses.create(code="both", name="Keduanya")
@@ -33,7 +33,7 @@ class LoggingTests(_TenantApplicationTestCase):
         self.assertEqual(list(logging_materials(None)), [])
 
     def test_logging_post_uses_mixing_results_consumes_stock_and_snapshots_cost(self):
-        from ..domain.material_filters import logging_materials
+        from ..domain.inventory.material_filters import logging_materials
 
         version, _ = self._make_mixing_recipe()
         batch = MixingBatch.objects.create(
@@ -116,8 +116,48 @@ class LoggingTests(_TenantApplicationTestCase):
         self.assertContains(history, "Rp 4.000")
         self.assertContains(history, "Rp 82")
 
+    def test_ready_logging_machine_creates_usage_snapshot(self):
+        from ..domain.production.logging import create_baglog_logging
+        from ..models import EnergyType, EnergyTypeRate, ProductionMachineCategory
+
+        version, _ = self._make_mixing_recipe()
+        batch = MixingBatch.objects.create(
+            tenant=self.tenant, recipe_version=version, estimated_baglog_count=100,
+            total_cost=Decimal("30000"),
+        )
+        category = ProductionMachineCategory.objects.create(
+            tenant=self.tenant, name="Press terpetakan", process_function=ProductionMachineCategory.ProcessFunction.LOGGING,
+        )
+        energy = EnergyType.objects.create(
+            tenant=self.tenant, code="listrik-press", name="Listrik press", unit="kWh",
+            price_label="Rp/kWh", cost_method=EnergyType.CostMethod.TARIFF,
+        )
+        EnergyTypeRate.objects.create(
+            tenant=self.tenant, energy_type=energy, rate_per_unit=Decimal("300"),
+            effective_from=timezone.localdate(),
+        )
+        machine = ProductionMachine.objects.create(
+            tenant=self.tenant, name="Press siap", category=ProductionMachine.Category.BAGLOG_PRESS,
+            category_config=category, configuration_status=ProductionMachine.ConfigurationStatus.READY,
+            energy_mode=ProductionMachine.EnergyMode.TARIFF, energy_type_config=energy,
+            energy_consumption_per_hour=Decimal("2"), throughput_baglogs_per_hour=Decimal("1000"),
+        )
+
+        record = create_baglog_logging(
+            tenant=self.tenant, user=self.owner, process_date=timezone.localdate(),
+            mixing_batch_id=batch.pk, baglog_count=50, material_lines=(), machine_ids=[machine.pk],
+        )
+        usage = record.machine_usages.get(machine=machine)
+        self.assertEqual(record.machine_overhead, Decimal("30.0000"))
+        self.assertEqual(record.total_cost, Decimal("30.0000"))
+        self.assertEqual(usage.process_function, ProductionMachineCategory.ProcessFunction.LOGGING)
+        self.assertEqual(usage.process_quantity, 50)
+        self.assertEqual(usage.duration_hours, Decimal("0.05"))
+        self.assertEqual(usage.energy_quantity, Decimal("0.1000"))
+        self.assertEqual(usage.total_cost, Decimal("30.0000"))
+
     def test_logging_accepts_support_material_assigned_to_logging(self):
-        from ..domain.logging_batches import create_baglog_logging
+        from ..domain.production.logging import create_baglog_logging
 
         version, _ = self._make_mixing_recipe()
         batch = MixingBatch.objects.create(
@@ -230,7 +270,7 @@ class LoggingTests(_TenantApplicationTestCase):
         self.assertEqual(BaglogLogging.objects.filter(tenant=self.tenant).count(), 2)
 
         integrity_batch = MixingBatch.objects.create(tenant=self.tenant, recipe_version=version, estimated_baglog_count=10)
-        from ..domain.logging_batches import create_baglog_logging
+        from ..domain.production.logging import create_baglog_logging
 
         with patch.object(BaglogLogging.objects, "create", side_effect=IntegrityError("unrelated database constraint")):
             with self.assertRaisesMessage(ValueError, "Catatan Logging tidak dapat disimpan karena konflik data"):

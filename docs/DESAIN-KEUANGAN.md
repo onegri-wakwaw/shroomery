@@ -4,13 +4,13 @@
 > pemakaian bahan, transfer baglog ke persediaan siap jual, jurnal penjualan
 > dan pembayaran baglog, pelunasan utang pembelian bahan, serta perolehan
 > mesin sebagai aset tetap sudah diimplementasikan; register/kartu aset,
-> penyusutan otomatis, dan dokumen sumber lain belum.**
+> penyusutan otomatis, jurnal late cost, dan dokumen sumber lain belum.**
 > Dokumen ini mengunci arah arsitektur keuangan. Kode dan tes tetap menjadi
 > acuan.
 
 Dibuat: **2026-12-02**
-Diperbarui: **2026-12-03**
-Status: **COA, jurnal, saldo awal, laporan inti, integrasi pembelian tunai/kredit, saldo awal bahan, pelunasan utang pembelian, pemakaian bahan ke WIP, transfer baglog ke persediaan siap jual, jurnal penjualan dan pembayaran baglog, serta perolehan mesin sebagai aset tetap sudah ada; register/kartu aset, penyusutan otomatis, late cost, overhead, upah, dan bulan/tahun cutover per tenant belum**
+Diperbarui: **2026-12-04**
+Status: **COA, jurnal, saldo awal, laporan inti, integrasi pembelian tunai/kredit, saldo awal bahan, pelunasan utang pembelian, pemakaian bahan ke WIP, transfer baglog ke persediaan siap jual, jurnal penjualan dan pembayaran baglog, serta perolehan mesin sebagai aset tetap sudah ada. Dashboard laporan disederhanakan menjadi tiga laporan utama dan buku besar sebagai rincian. Register/kartu aset, penyusutan otomatis, jurnal late cost, overhead, upah, dan bulan/tahun cutover per tenant belum**
 Dokumen acuan: `docs/CATATAN-INDUK.md`, `docs/DESAIN-BIAYA-PRODUKSI.md`
 
 Label yang dipakai:
@@ -44,6 +44,7 @@ Label yang dipakai:
 | 16 | COGS penjualan PR #7 | Snapshot HPP sudah masuk `master`; jurnal penjualan menyusul setelah fondasi finance | [KEPUTUSAN] |
 | 17 | Cutover | Sekali pada akhir bulan yang dipilih; bukan setiap akhir bulan | [KEPUTUSAN] |
 | 18 | Bulan/tahun cutover | Belum ditetapkan per tenant | [TERBUKA] |
+| 19 | Jurnal late cost baglog | Arah akun pada §6.2 masih skenario; basis tagihan, nilai negatif, alokasi stok belum terjual, periode akuntansi, dan transisi tenant belum disetujui | [TERBUKA] |
 
 Double-entry, finance sebagai pusat, app `finance/` terpisah, full absorption,
 cost center per baris, penyusutan bulan berikutnya, urutan PR #7, tahun
@@ -65,31 +66,38 @@ implementasi; bulan/tahun cutover per tenant belum ditetapkan.
 4. Menjaga jejak audit: dokumen sumber, jurnal, pengguna, waktu, dan periode.
 5. Menjaga agar HPP per lot dan laporan keuangan dapat direkonsiliasi.
 
-### 1.2 Termasuk v1
+### 1.2 Inti v1 yang disederhanakan
 
-- COA per tenant, template COA awal, dan grup laporan keuangan.
-- Jurnal umum, jurnal harian, buku besar, neraca saldo.
-- Laba rugi dan neraca.
-- Tahun fiskal, periode akuntansi, tutup bulan, dan tutup tahun.
-- Saldo awal cutover dengan batch, validasi, dan penguncian.
-- Pemasukan biaya manual: sewa, listrik, air, internet, administrasi.
-- Tagihan, pembayaran, alokasi pembayaran, dan aging piutang/utang.
-- Kas/bank, transfer antar rekening, dan status rekonsiliasi.
-- Integrasi pembelian/pemakaian bahan baku.
-- Integrasi penjualan baglog, pembayaran, HPP, dan late cost.
-- Register aset tetap dan penyusutan garis lurus.
-- Rekonsiliasi subledger persediaan/piutang/utang terhadap akun kontrol.
-- Audit log, hak akses, dan constraint database untuk data keuangan.
+Tujuan v1 adalah buku besar yang dapat dipercaya dengan UI laporan ringkas,
+bukan menyalin seluruh cakupan ERP akuntansi umum.
 
-### 1.3 Di luar v1
+- Fondasi tetap wajib: COA per tenant, jurnal double-entry, periode,
+  idempotensi sumber, audit, isolasi tenant, dan jurnal posted yang tidak diedit.
+- Laporan yang ditonjolkan: **Laba Rugi**, **Neraca**, dan **Neraca Saldo**.
+- **Buku Besar** tetap tersedia untuk menelusuri saldo ke baris jurnal dan
+  dokumen sumber, tetapi ditempatkan sebagai rincian.
+- Saldo awal cutover, jurnal umum, dan integrasi dokumen sumber yang sudah
+  berjalan tetap dipertahankan; penyederhanaan tidak menghapus data atau alur.
+- HPP per lot tetap laporan operasional terpisah. Laporan keuangan hanya
+  mencerminkan jurnal yang sudah diposting dan integrasi yang telah tersedia.
 
-- Pajak PPN/PPh, e-faktur, dan pemotongan pajak.
-- Payroll penuh dan BPJS; menunggu modul HR.
-- Multi-currency dan konsolidasi antar-tenant.
-- Arus kas tidak langsung, budgeting, dan pusat biaya lanjutan.
-- Portal pelanggan untuk melihat laporan keuangan.
-- Rekonsiliasi bank otomatis (impor rekening koran).
-- Approval berjenjang dan lampiran bukti wajib.
+### 1.3 Ditunda dari cakupan awal
+
+Bangun kemampuan ini hanya setelah sumber data dan kebijakan postingnya siap:
+
+- Laporan arus kas.
+- Aging/piutang dan utang berbasis invoice serta alokasi pembayaran yang
+  menyeluruh; saldo akun kontrol bukan pengganti laporan aging.
+- Input bill/biaya overhead terpadu dan jurnal overhead produksi.
+- Jurnal late cost setelah kebijakan stok terjual/belum terjual dan periode
+  disepakati.
+- Register/kartu aset serta penyusutan otomatis.
+- Payroll, pajak, multi-currency, budgeting, rekonsiliasi bank otomatis,
+  approval berjenjang, dan portal laporan pelanggan.
+
+Fitur atau integrasi parsial yang telah ada tidak perlu dihapus; cukup jangan
+menampilkan/mengklaim laporan lanjutan sampai cakupan datanya benar-benar
+lengkap.
 
 ### 1.4 Kondisi saat ini dan gap
 
@@ -730,7 +738,7 @@ dengan total kredit;
 
 **Implementasi 2026-12-02 (pelunasan utang).** `MaterialPurchasePayment`
 menyimpan pembayaran sebagian atau penuh untuk pembelian `kredit` yang sudah
-diterima. `tenancy.domain.purchases.pay_purchase()` mengunci pembelian,
+diterima. `tenancy.domain.inventory.material_purchases.pay_purchase()` mengunci pembelian,
 memvalidasi sisa utang, lalu memanggil `finance.api.post_purchase_payment()`:
 
 - debit `2100 Utang Usaha`, kredit `1100 Kas`;
@@ -813,10 +821,14 @@ belum termasuk.
 | Late cost negatif, bill belum dicatat | 2100 Utang/1100 Kas | 5100 HPP Baglog | Pembalik true-up turun |
 | Late cost negatif, bill sudah dicatat | 1340 Kendali Overhead | 5100 HPP Baglog | Pembalik true-up turun |
 
-Jika biaya aktual sudah dicatat lewat bill, late cost hanya memindahkan selisih
-alokasi dari `1340` ke COGS atau persediaan. Jika bill belum dicatat, late cost
-sekaligus mengakui kewajiban aktualnya. Jangan mencatat keduanya untuk nilai
-yang sama.
+**Catatan rancangan — belum menjadi aturan posting.** Tabel di atas hanya
+menunjukkan kemungkinan lawan akun; belum ada relasi yang membuktikan apakah
+pool overhead sudah dibebankan lewat bill, apakah saldo `1340` cukup untuk
+seluruh selisih, atau bagaimana menangani selisih negatif dan baglog belum
+terjual. Kode saat ini membuat `BaglogLateCost` append-only saat tutup overhead,
+tetapi belum membuat jurnal late cost atau jurnal overhead. Jangan gunakan
+skenario ini untuk posting produksi sampai pemilik/akuntan menyetujui kebijakan,
+periode pencatatan, alokasi per status stok, dan rekonsiliasinya.
 
 `ProductionOverheadPeriod` tetap menjadi wadah alokasi. Bedanya, item tidak
 lagi diinput manual; item adalah proyeksi/backlink dari baris jurnal biaya
@@ -845,8 +857,10 @@ idempoten. Owner langsung posted, admin/manager menghasilkan draft. Bila
 `FinanceSetting` tenant belum ada atau fitur `finance` tidak aktif, penjualan
 tetap berjalan tanpa jurnal.
 
-Late cost **belum** dijurnal: nilainya baru diketahui saat tutup overhead, dan
-belum ada akun penyesuaian yang disetujui.
+Late cost **belum** dijurnal. Nilainya diketahui saat tutup overhead, tetapi
+kebijakan posting dan akun lawan pada §6.2 masih terbuka; tabel tersebut adalah
+skenario, bukan mapping aktif. Tagihan penjualan saat ini menjurnal snapshot
+HPP awal, sedangkan `BaglogLateCost` hanya memperbarui subledger HPP/margin.
 
 ### 6.4 Payroll (menyusul)
 
@@ -976,9 +990,12 @@ Aturan:
 - Koreksi setelah tutup masuk periode terbuka berikutnya.
 - Jurnal koreksi menyimpan `source_period` agar laporan manajemen bisa
   mengaitkan biaya ke periode asal.
-- Late cost penjualan hanya untuk baglog yang sudah terjual.
-- Late cost yang belum terjual masuk nilai persediaan/WIP, bukan COGS.
-- Jangan membuka kembali periode lama; buat jurnal pembalik.
+- Ledger `BaglogLateCost` saat ini hanya menyesuaikan baris invoice baglog yang
+  sudah terjual. Perlakuan selisih overhead pada baglog yang belum terjual
+  (persediaan siap jual/WIP), cara rekonsiliasi nilainya, dan batas cut-off
+  masih terbuka; skenario §6.2 belum menjadi instruksi posting.
+- Jangan membuka kembali periode akuntansi lama; jurnal koreksi harus mengikuti
+  kebijakan periode dan reversal yang disetujui.
 
 ### 8.1 Tutup tahun
 
@@ -1026,7 +1043,7 @@ yang diusulkan: `finance`.
 
 | Halaman | Isi | Status |
 |---|---|---|
-| `/finance/` | Ringkasan kas, piutang, utang, pendapatan, beban, laba | ada |
+| `/finance/` | Ringkasan akun buku besar dan akses tiga laporan utama | ada; dashboard diringkas |
 | `/finance/coa/` | COA; owner mengubah nama, grup, dan status | ada |
 | `/finance/jurnal/` | Jurnal, filter tanggal/status; detail dan pembalik | ada |
 | `/finance/jurnal/baru/` | Jurnal manual (modal) | ada |
@@ -1043,11 +1060,14 @@ yang diusulkan: `finance`.
 | `/finance/audit/` | Audit log finance | target |
 
 Aturan UI tetap: metrik dulu, aksi setelah metrik, modal 900 px, toast global,
-`AngkaInput`/`data-angka`, dan label Bahasa Indonesia. Input jurnal dan saldo
-awal memakai preset `uang` (2 desimal); tampilan laporan memakai filter
-`rupiah`. Halaman overhead produksi tetap ada, tetapi menaut ke jurnal finance
-dan tidak lagi menjadi tempat input biaya. Tombol posting, reversal, dan tutup
-buku hanya tampil untuk peran yang berhak.
+`AngkaInput`/`data-angka`, dan label Bahasa Indonesia. Dashboard menonjolkan
+Laba Rugi, Neraca, dan Neraca Saldo; Buku Besar menjadi tautan rincian. Filter
+tanggal dashboard mengalir ke laporan yang dibuka. Angka kas/piutang/utang
+adalah saldo akun buku besar, bukan laporan kas atau aging per invoice.
+Dashboard juga menjelaskan bahwa laporan berbasis jurnal posted dan belum
+mencakup overhead/upah produksi sepenuhnya. Input jurnal dan saldo awal memakai
+preset `uang` (2 desimal); tampilan laporan memakai filter `rupiah`. Tombol
+posting, reversal, dan tutup buku hanya tampil untuk peran yang berhak.
 
 ---
 
@@ -1275,10 +1295,10 @@ Kode saat ini yang akan terhubung:
 
 - `tenancy/models.py` — `ProductionOverheadPeriod`, `ProductionOverheadItem`,
   `BaglogInvoiceLine`, `BaglogLateCost`, `MaterialPurchase`, `ProductionMachine`.
-- `tenancy/domain/overhead.py` — tutup overhead dan alokasi.
-- `tenancy/domain/baglog_sales.py` — pesanan, invoice, pembayaran.
-- `tenancy/domain/baglog_cogs.py` — snapshot HPP dan late cost (bila sudah ada).
-- `tenancy/domain/material_stock.py` — mutasi dan nilai persediaan bahan.
+- `tenancy/domain/production/overhead.py` — tutup overhead dan alokasi.
+- `tenancy/domain/sales/baglog_orders.py` — pesanan, invoice, pembayaran.
+- `tenancy/domain/sales/baglog_costs.py` — snapshot HPP dan late cost (bila sudah ada).
+- `tenancy/domain/inventory/material_stock.py` — mutasi dan nilai persediaan bahan.
 - `tenancy/view_modules/` — halaman produksi, material, penjualan, laporan.
 - `core/` — fungsi murni untuk validasi jurnal, pembulatan, dan penyusutan.
 

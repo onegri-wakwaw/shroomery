@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from .view_modules import audit as audit_views
 from .view_modules import baglog as baglog_views, baglog_sales as baglog_sales_views, customers as customer_views, machines as machine_views, materials as material_views, platform as platform_views, production as production_views, reports as report_views, settings as settings_views
 
 urlpatterns = [
@@ -27,6 +28,7 @@ urlpatterns = [
     path("platform/tenants/<int:tenant_id>/features/", platform_views.tenant_features, name="tenant-features"),
     path("settings/seed-production/", settings_views.seed_production_settings, name="seed-production-settings"),
     path("settings/users/", settings_views.member_list, name="member-list"),
+    path("settings/audit/", audit_views.audit_trail, name="audit-trail"),
     path("settings/users/new/", settings_views.member_create, name="member-create"),
     path("settings/users/<int:membership_id>/", settings_views.member_update, name="member-update"),
     path("tenant/select/", settings_views.select_tenant, name="select-tenant"),

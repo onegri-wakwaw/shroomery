@@ -12,7 +12,7 @@ from finance.services import initialize_tenant
 
 from tenancy.tests.base import *  # noqa: F401,F403
 from tenancy.tests.base import _TenantApplicationTestCase
-from tenancy.domain.baglog_sales import (
+from tenancy.domain.sales.baglog_orders import (
     confirm_baglog_order, create_baglog_order, fulfill_baglog_order,
     record_baglog_payment,
 )

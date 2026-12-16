@@ -8,14 +8,14 @@ from django.http import HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from ..domain.baglog_cogs import invoice_totals, sales_month_metrics
-from ..domain.baglog_sales import (
+from ..domain.sales.baglog_costs import invoice_totals, sales_month_metrics
+from ..domain.sales.baglog_orders import (
     baglog_sales_metrics, confirm_baglog_order, create_baglog_order,
     current_baglog_price, fulfill_baglog_order, invoice_balance,
     order_reserved_quantity, order_shortage, record_baglog_payment,
     reject_or_cancel_baglog_order, reserve_new_baglog_stock,
 )
-from ..forms.baglog_sales import (
+from ..forms.sales.baglog import (
     BaglogFulfillmentForm, BaglogOrderForm, BaglogOrderLineFormSet,
     BaglogInvoiceChoiceForm, BaglogPaymentForm, BaglogPriceForm,
 )
