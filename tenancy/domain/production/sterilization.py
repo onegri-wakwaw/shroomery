@@ -97,6 +97,10 @@ def _selected_contributions(queue, *, source_lines, capacity):
 @transaction.atomic
 def create_sterilization_run(*, tenant, user, process_date, machine_id, reject_count, material_lines=(), duration_hours=None, source_lines=None):
     """Buat run selesai dari antrean Logging FIFO dan lot Sterilisasi baru."""
+    # Kunci Tenant lebih dulu (pola semua alur tulis lain) untuk menghindari
+    # deadlock lock-inversion terhadap alur Mixing/Inokulasi yang mengunci
+    # Tenant lalu mesin.
+    Tenant.objects.select_for_update(of=("self",)).get(pk=tenant.pk)
     machine = ProductionMachine.objects.select_for_update(of=("self",)).select_related(
         "category_config", "energy_type_config__material",
     ).filter(
@@ -109,7 +113,6 @@ def create_sterilization_run(*, tenant, user, process_date, machine_id, reject_c
     if machine is None:
         raise ValueError("Steamer tidak tersedia atau belum memiliki kapasitas untuk tenant ini.")
 
-    Tenant.objects.select_for_update(of=("self",)).get(pk=tenant.pk)
     capacity = machine.steamer_capacity
     queue = available_logging_queue(tenant, lock=True)
     contributions = (

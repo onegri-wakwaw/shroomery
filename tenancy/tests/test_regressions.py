@@ -12,8 +12,8 @@ from rest_framework.test import APIClient
 
 from ..models import (
     Feature, Material, MaterialBalance, MaterialMovement, MaterialPhase,
-    MaterialUse, Membership, Plan, Subscription, Tenant, TenantFeatureAddon,
-    TenantPurgeLog, UnitOfMeasure,
+    MaterialUse, Membership, Plan, Subscription, Tenant, TenantAuditLog,
+    TenantFeatureAddon, TenantPurgeLog, UnitOfMeasure,
 )
 from finance.models import Account
 from core.angka import parse_angka
@@ -630,6 +630,25 @@ class TenantRegressionTests(TestCase):
         response = self.client.get(f"/platform/tenants/{archived.pk}/purge/")
         self.assertEqual(response.status_code, 405)
         self.assertTrue(Tenant.objects.filter(pk=archived.pk).exists())
+
+    def test_export_requires_superuser_and_writes_audit_log(self):
+        archived = Tenant.objects.create(name="Tenant Diekspor", slug="tenant-diekspor", status=Tenant.Status.ARCHIVED)
+        staff = get_user_model().objects.create_user("export-staff", password="SecurePass123!", is_staff=True)
+        self.client.force_login(staff)
+        blocked = self.client.get(f"/platform/tenants/{archived.pk}/export/")
+        self.assertEqual(blocked.status_code, 403)
+        self.assertFalse(TenantAuditLog.objects.filter(
+            tenant_key=archived.pk, action=TenantAuditLog.Action.READ,
+        ).exists())
+
+        self.client.force_login(self.platform)
+        response = self.client.get(f"/platform/tenants/{archived.pk}/export/")
+        self.assertEqual(response.status_code, 200)
+        log = TenantAuditLog.objects.filter(
+            tenant_key=archived.pk, action=TenantAuditLog.Action.READ,
+        ).first()
+        self.assertIsNotNone(log)
+        self.assertEqual(log.after, {"scope": "tenant_export"})
 
 
 class TenantApiRegressionTests(TestCase):

@@ -1,6 +1,6 @@
 """View fase Logging Produksi Baglog."""
 
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden
@@ -118,7 +118,12 @@ def logging_home(request):
         for batch in available_batches
     ]
     logging_source_costs = {
-        str(batch.pk): str(batch.total_cost / Decimal(batch.estimated_baglog_count))
+        str(batch.pk): str(
+            (batch.total_cost / Decimal(batch.estimated_baglog_count)).quantize(
+                Decimal("0.0001"), rounding=ROUND_HALF_UP,
+            )
+            if batch.estimated_baglog_count else Decimal("0")
+        )
         for batch in available_batches
     }
     selected_machine_ids = set(request.POST.getlist("machine_ids")) if request.method == "POST" else set()

@@ -38,6 +38,13 @@ def create_mixing_batch(*, tenant, user, process_date, recipe_version_id, materi
         if version is None:
             raise ValueError("Resep tidak tersedia untuk tenant aktif.")
 
+    try:
+        estimated_baglog_count = int(estimated_baglog_count)
+    except (TypeError, ValueError):
+        raise ValueError("Perkiraan jumlah baglog harus berupa bilangan bulat.") from None
+    if estimated_baglog_count <= 0:
+        raise ValueError("Perkiraan jumlah baglog harus lebih besar dari nol.")
+
     lines = list(material_lines)
     if not lines:
         raise ValueError("Tambahkan minimal satu bahan untuk batch Mixing.")

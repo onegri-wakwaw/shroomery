@@ -33,8 +33,13 @@ if not DEBUG and not os.getenv("DJANGO_ALLOWED_HOSTS", "").strip():
 ALLOWED_HOSTS = [host for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if host]
 
 # Hasher cepat hanya untuk suite tes (dipilih lewat env). Produksi tetap
-# memakai PBKDF2 bawaan Django supaya kata sandi tidak disimpan lemah.
+# memakai PBKDF2 bawaan Django supaya kata sandi tidak disimpan lemah;
+# flag yang nyasar ter-set di produksi ditolak keras, bukan diabaikan.
 if os.getenv("DJANGO_FAST_HASHER") == "1":
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "DJANGO_FAST_HASHER hanya boleh aktif saat DJANGO_DEBUG=1 (suite tes)."
+        )
     PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 INSTALLED_APPS = [
@@ -90,11 +95,14 @@ ASGI_APPLICATION = "config.asgi.application"
 # cadangan lewat DB_ENGINE=sqlite. Set DB_ENGINE lewat environment/.env.
 DB_ENGINE = os.getenv("DB_ENGINE", "postgresql").lower()
 if DB_ENGINE in {"postgres", "postgresql"}:
+    # Produksi wajib menetapkan password DB secara eksplisit; pengembangan
+    # lokal boleh kosong (PostgreSQL trust di localhost).
+    DB_PASSWORD = _required_env("DB_PASSWORD") if not DEBUG else os.getenv("DB_PASSWORD", "")
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.getenv("DB_NAME", "shroom"),
         "USER": os.getenv("DB_USER", "shroom"),
-        "PASSWORD": os.getenv("DB_PASSWORD", ""),
+        "PASSWORD": DB_PASSWORD,
         "HOST": os.getenv("DB_HOST", "127.0.0.1"),
         "PORT": os.getenv("DB_PORT", "5432"),
         # Koneksi dipertahankan antar request agar tidak membuka koneksi baru
@@ -144,7 +152,7 @@ USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATIC_VERSION = os.getenv("STATIC_VERSION", "20261205b")
+STATIC_VERSION = os.getenv("STATIC_VERSION", "20261216")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
