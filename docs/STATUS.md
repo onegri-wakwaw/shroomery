@@ -8,7 +8,7 @@ aturan dan keputusan di [CATATAN-INDUK.md](CATATAN-INDUK.md).
 ```bash
 docker compose up -d db # PostgreSQL lokal, tunggu healthy
 python -m pytest                                # 30 tes core, < 1 detik
-DJANGO_FAST_HASHER=1 python manage.py test # 466 tes
+DJANGO_FAST_HASHER=1 python manage.py test # 473 tes
 ```
 
 `DJANGO_FAST_HASHER=1` hanya mempercepat hash kata sandi saat tes. Tanpa env
@@ -143,6 +143,27 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
   ulang untuk kelas template baru). Batas cakupan: jurnal late cost/true-up
   fruiting, rekap bulanan (PR-3), retur/diskon/void penjualan, dan portal
   pelanggan belum ada.
+- **Modul Jamur Segar PR-3 — rekap bulanan + polish navigasi**: halaman
+  `/production/mushroom/sales/` kini punya filter bulan GET (`?month=YYYY-MM`)
+  yang menggerakkan kartu ringkasan (pendapatan, HPP, margin, write-off) dan
+  menyorot baris rekap, plus tombol "Bulan berjalan". Tabel-tabel yang
+  saling terkait dikelompokkan ke tab aksesibel (Tagihan, Stok per Lot,
+  Harga, Write-off, Rekap Bulanan) sesuai ATURAN-UI-GLOBAL §4. Rekap
+  bulanan (12 bulan terakhir, bulan tanpa aktivitas dilewati) memuat kg
+  panen, tarif fruiting, HPP/kg rata-rata, kg terjual, pendapatan, HPP,
+  margin, dan write-off — dihitung dalam satu pemindaian data per rentang
+  bulan (`mushroom_month_summaries`). Angka hitung tangan: panen 50 kg →
+  tarif 500/kg, HPP/kg 700, kg terjual 12, pendapatan 300.000, HPP 8.400,
+  margin 291.600; setelah pool fruiting final (700/kg) HPP/kg 900 dan late
+  cost 2.400 sehingga HPP 10.800 dan margin 289.200. Dashboard mendapat
+  kartu "Jamur Segar" (kg panen bulan ini, stok jamur, pendapatan bulan ini)
+  plus tautan Panen/Penjualan, hanya saat fitur `mushroom-sales` aktif.
+  7 tes baru (rekap, isolasi tenant, filter bulan, kartu dashboard).
+  Suite Django penuh **473 tes lulus** di PostgreSQL lokal; 30 tes core
+  lulus; `makemigrations --check` bersih; drift build CSS bersih; `node
+  --check` dan `git diff --check` bersih. Batas cakupan: jurnal late
+  cost/true-up fruiting, retur/diskon/void penjualan, portal pelanggan,
+  dan modul Portal Pelanggan/HR/IoT belum ada.
 
 ## Hasil verifikasi 2026-12-08
 
@@ -203,7 +224,7 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 | M1–M2 alur lot & layar produksi | selesai |
 | M3 bahan/resep/overhead | selesai, divalidasi dogfooding |
 | M4 bibit F0/F1/F2 | backend + UI selesai |
-| M5 panen/penjualan/laporan | sebagian; laporan HPP per lot (HTML/PDF/Excel), input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, snapshot HPP penjualan baglog, dan late cost selesai; panen jamur segar (pool fruiting, model `Harvest`, jurnal kapitalisasi, halaman panen) selesai; penjualan jamur segar (daftar harga, tagihan + pembayaran + write-off + `MushroomLateCost`, halaman penjualan) selesai; rekap bulanan dan jurnal late cost belum |
+| M5 panen/penjualan/laporan | sebagian; laporan HPP per lot (HTML/PDF/Excel), input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, snapshot HPP penjualan baglog, dan late cost selesai; panen jamur segar (pool fruiting, model `Harvest`, jurnal kapitalisasi, halaman panen) selesai; penjualan jamur segar (daftar harga, tagihan + pembayaran + write-off + `MushroomLateCost`, halaman penjualan) selesai; rekap bulanan Jamur Segar + polish navigasi selesai; jurnal late cost belum |
 | M5b portal & pesanan | sebagian |
 | M6 siap pilot | sebagian; throttle login/API, verifikasi email, reset kata sandi, kebijakan admin, dan sesi idle selesai; backup dan monitoring belum |
 | M7 aplikasi Android native & QR | belum; API baru sebagian |
@@ -248,8 +269,8 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 
 ## Langkah terdekat
 
-1. Modul Jamur Segar: PR-3 (rekap bulanan di halaman penjualan, polish
-   navigasi/katalog fitur) lalu Portal Pelanggan.
+1. Modul Jamur Segar selesai (PR-1 panen, PR-2 penjualan, PR-3 rekap
+   bulanan + polish navigasi). Berikutnya: Portal Pelanggan.
 2. Keuangan lanjutan: jurnal late cost penjualan dan jurnal true-up
    fruiting, lalu dokumen sumber upah, register aset, dan penyusutan.
 3. Fase 3: penilaian persediaan/WIP kumbung. Alur pembelian sudah selesai

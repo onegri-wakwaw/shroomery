@@ -9,10 +9,11 @@ from django.utils import timezone
 
 from core.angka import format_angka
 
+from ..domain.reports.periods import month_label, month_value, parse_month
 from ..domain.sales.mushroom_sales import (
-    create_mushroom_invoice, invoice_balance, invoice_totals, mushroom_month_metrics,
-    mushroom_sales_metrics, mushroom_stock_rows, record_mushroom_payment,
-    record_mushroom_write_off,
+    create_mushroom_invoice, invoice_balance, invoice_totals, mushroom_month_summary,
+    mushroom_monthly_recap, mushroom_sales_metrics, mushroom_stock_rows,
+    record_mushroom_payment, record_mushroom_write_off,
 )
 from ..forms.sales.mushroom import (
     MushroomBaglogRetirementForm, MushroomInvoiceChoiceForm, MushroomInvoiceForm,
@@ -164,9 +165,10 @@ def mushroom_invoice(request):
         else:
             return HttpResponseForbidden("Aksi Penjualan Jamur Segar tidak dikenal.")
 
-    on_date = timezone.localdate()
+    month_start = parse_month(request.GET.get("month"))
     metrics = mushroom_sales_metrics(tenant)
-    monthly_metrics = mushroom_month_metrics(tenant, on_date.replace(day=1))
+    monthly_metrics = mushroom_month_summary(tenant, month_start)
+    monthly_recap = mushroom_monthly_recap(tenant, months=12)
     stock_rows = mushroom_stock_rows(tenant)
     prices = list(
         MushroomSalePrice.objects.filter(tenant=tenant)
@@ -214,5 +216,9 @@ def mushroom_invoice(request):
         "retirement_form": retirement_form,
         "can_manage": can_manage,
         "modal_open": modal_open,
-        "month_value": on_date.replace(day=1).strftime("%Y-%m"),
+        "month_start": month_start,
+        "month_value": month_value(month_start),
+        "month_label": month_label(month_start),
+        "current_month_value": month_value(parse_month(None)),
+        "monthly_recap": monthly_recap,
     })

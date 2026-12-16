@@ -60,9 +60,10 @@ dibatasi; perubahan status tenant tercatat.
   langsung tanpa pesanan, pembayaran, write-off busuk/afkir baglog dengan
   jurnal 1330/1320 dan beban 6180, `MushroomLateCost` saat tarif fruiting
   final, serta halaman penjualan `/production/mushroom/sales/`.
-- [ ] Rekap bulanan Jamur Segar (kg panen, tarif fruiting, HPP/kg rata-rata,
-  pendapatan, COGS, margin) sebagai tab di halaman penjualan, plus polish
-  navigasi/katalog fitur (PR-3).
+- [x] Rekap bulanan Jamur Segar (kg panen, tarif fruiting, HPP/kg rata-rata,
+  kg terjual, pendapatan, HPP, margin, write-off) sebagai tab di halaman
+  penjualan + filter bulan GET, plus kartu Jamur Segar di dashboard dan
+  polish navigasi/katalog fitur (PR-3).
 - [ ] Jurnal late cost dan penilaian persediaan/WIP kumbung.
 
 **Kriteria keluar:** pemilik bisa menutup satu bulan dan mencetak HPP tanpa

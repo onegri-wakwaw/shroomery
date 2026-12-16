@@ -29,7 +29,8 @@ from tenancy.domain.production.harvest import create_harvest
 from tenancy.domain.production.overhead import close_fruiting_month
 from tenancy.domain.sales.mushroom_sales import (
     create_mushroom_invoice, invoice_balance, lot_mushroom_stock,
-    record_mushroom_payment, record_mushroom_write_off,
+    mushroom_month_summary, mushroom_monthly_recap, record_mushroom_payment,
+    record_mushroom_write_off,
 )
 from tenancy.models import (
     BaglogRackStockMovement,
@@ -635,3 +636,103 @@ class MushroomSalesPageTests(MushroomSalesTestCase):
         self.assertEqual(response.status_code, 302)
         write_off = MushroomWriteOff.objects.get(tenant=self.tenant)
         self.assertEqual(write_off.book_value, Decimal("20000.0000"))
+
+
+class MushroomMonthlyRecapTests(MushroomSalesTestCase):
+    """Rekap bulanan: panen, tarif fruiting, penjualan, dan write-off."""
+
+    def test_recap_row_matches_hand_calculated_month(self):
+        self._invoice()
+
+        row = mushroom_monthly_recap(self.tenant, months=12)[0]
+
+        self.assertEqual(row["month"], self.month_start)
+        self.assertEqual(row["harvest_kg"], Decimal("50.0000"))
+        self.assertEqual(row["avg_cost_per_kg"], Decimal("700.00000000"))
+        self.assertEqual(row["sold_kg"], Decimal("12.0000"))
+        self.assertEqual(row["revenue"], Decimal("300000.00"))
+        self.assertEqual(row["cogs"], Decimal("8400.00"))
+        self.assertEqual(row["late_cost"], Decimal("0.00"))
+        self.assertEqual(row["margin"], Decimal("291600.00"))
+        self.assertEqual(row["invoice_count"], 1)
+
+    def test_recap_reflects_final_fruiting_rate_and_late_cost(self):
+        self._invoice()
+        self._fruiting_pool()
+        close_fruiting_month(
+            tenant=self.tenant, user=self.owner, month_start=self.month_start,
+        )
+
+        row = mushroom_monthly_recap(self.tenant, months=12)[0]
+
+        # Pool final 35.000 / 50 kg = 700/kg → HPP lot 900/kg.
+        self.assertEqual(row["fruiting_rate"], Decimal("700.00000000"))
+        self.assertTrue(row["fruiting_is_final"])
+        self.assertEqual(row["avg_cost_per_kg"], Decimal("900.00000000"))
+        # late cost (900 − 700) × 12 kg = 2.400.
+        self.assertEqual(row["late_cost"], Decimal("2400.00"))
+        self.assertEqual(row["cogs"], Decimal("10800.00"))
+        self.assertEqual(row["margin"], Decimal("289200.00"))
+
+    def test_recap_lists_month_with_pool_only_and_skips_empty_months(self):
+        rows = mushroom_monthly_recap(self.tenant, months=12)
+
+        # Bulan berjalan (panen + tagihan) lalu bulan sebelumnya (pool final
+        # 500/kg tanpa panen); bulan tanpa aktivitas tidak ditampilkan.
+        self.assertEqual([row["month"] for row in rows], [
+            self.month_start, (self.month_start - timedelta(days=1)).replace(day=1),
+        ])
+        self.assertEqual(rows[1]["fruiting_rate"], Decimal("500.00000000"))
+        self.assertEqual(rows[1]["harvest_kg"], Decimal("0.0000"))
+        self.assertEqual(rows[1]["revenue"], Decimal("0.00"))
+
+    def test_recap_is_isolated_between_tenants(self):
+        self._invoice()
+
+        self.assertEqual(mushroom_monthly_recap(self.other_tenant, months=12), [])
+        other_summary = mushroom_month_summary(self.other_tenant, self.month_start)
+        self.assertEqual(other_summary["revenue"], Decimal("0.00"))
+        self.assertEqual(other_summary["invoice_count"], 0)
+
+    def test_page_shows_recap_tab_and_respects_month_filter(self):
+        self._invoice()
+        self.client.force_login(self.owner)
+
+        page = self.client.get(self.url)
+
+        self.assertContains(page, "mushroom-recap-panel")
+        self.assertEqual(page.context["monthly_recap"][0]["revenue"], Decimal("300000.00"))
+        self.assertEqual(page.context["monthly_metrics"]["revenue"], Decimal("300000.00"))
+
+        previous_month = (self.month_start - timedelta(days=1)).replace(day=1)
+        page = self.client.get(self.url, {"month": f"{previous_month:%Y-%m}"})
+
+        self.assertEqual(page.context["monthly_metrics"]["revenue"], Decimal("0.00"))
+        self.assertEqual(page.context["month_value"], f"{previous_month:%Y-%m}")
+
+
+class MushroomDashboardCardTests(MushroomSalesTestCase):
+    """Kartu Jamur Segar di dashboard mengikuti entitlement paket."""
+
+    def test_dashboard_shows_mushroom_card_with_metrics(self):
+        self.client.force_login(self.owner)
+
+        page = self.client.get(reverse("dashboard"))
+
+        self.assertIsNotNone(page.context["mushroom_summary"])
+        self.assertEqual(page.context["mushroom_summary"]["harvest_kg"], Decimal("50.0000"))
+        self.assertEqual(page.context["mushroom_summary"]["available_kg"], Decimal("50.0000"))
+        self.assertEqual(page.context["mushroom_summary"]["revenue"], Decimal("0.00"))
+        self.assertContains(page, "Jamur Segar")
+        self.assertContains(page, reverse("mushroom-invoice"))
+
+    def test_dashboard_hides_mushroom_card_without_feature(self):
+        PlanFeature.objects.filter(
+            plan=self.basic, feature__code="mushroom-sales",
+        ).delete()
+        self.client.force_login(self.owner)
+
+        page = self.client.get(reverse("dashboard"))
+
+        self.assertIsNone(page.context["mushroom_summary"])
+        self.assertNotContains(page, "Ringkasan panen dan penjualan jamur segar")

@@ -226,37 +226,121 @@ def mushroom_sales_metrics(tenant):
     }
 
 
-def mushroom_month_metrics(tenant, month_start):
-    """Pendapatan, HPP, margin, dan write-off satu bulan penjualan jamur."""
-    month_start = month_start.replace(day=1)
+def mushroom_month_summaries(tenant, month_starts):
+    """Ringkasan satu bulan untuk beberapa bulan dalam satu pemindaian data.
+
+    Mengembalikan dict ``{bulan_pertama: ringkasan}``. Ringkasan memuat
+    panen (kg, biaya efektif, HPP/kg), tarif pool fruiting, penjualan
+    (pendapatan, HPP, late cost, margin, kg terjual), dan write-off.
+
+    Semua query dibatasi tenant secara eksplisit dan hanya menyentuh rentang
+    bulan yang diminta.
+    """
+    starts = sorted({month.replace(day=1) for month in month_starts})
+    if not starts:
+        return {}
+    window_start = starts[0]
+    window_end = shift_month(starts[-1], 1)
+
+    harvests = list(
+        Harvest.objects.filter(
+            tenant=tenant, harvest_date__gte=window_start, harvest_date__lt=window_end,
+        ).prefetch_related("cost_adjustments").order_by("harvest_date", "id")
+    )
     invoices = list(
         MushroomInvoice.objects.filter(
-            tenant=tenant, invoice_date__gte=month_start,
-            invoice_date__lt=shift_month(month_start, 1),
+            tenant=tenant, invoice_date__gte=window_start, invoice_date__lt=window_end,
         ).prefetch_related("lines__late_costs")
     )
-    revenue = sum((invoice.total for invoice in invoices), ZERO)
-    cogs = ZERO
-    late_cost = ZERO
-    for invoice in invoices:
-        totals = invoice_totals(invoice)
-        cogs += totals["cogs"]
-        late_cost += totals["late_cost"]
-    write_off = sum(
+    write_offs = list(
         MushroomWriteOff.objects.filter(
-            tenant=tenant, write_off_date__gte=month_start,
-            write_off_date__lt=shift_month(month_start, 1),
-        ).values_list("book_value", flat=True),
-        ZERO,
+            tenant=tenant, write_off_date__gte=window_start, write_off_date__lt=window_end,
+        )
     )
-    return {
-        "revenue": _money(revenue),
-        "cogs": _money(cogs),
-        "margin": _money(revenue - cogs),
-        "late_cost": _money(late_cost),
-        "write_off": _money(write_off),
-        "invoice_count": len(invoices),
+    periods = {
+        period.period: period
+        for period in ProductionOverheadPeriod.objects.filter(
+            tenant=tenant, scope=Scope.FRUITING,
+            period__gte=window_start, period__lt=window_end,
+        )
     }
+
+    harvest_rows = {start: [] for start in starts}
+    for harvest in harvests:
+        key = harvest.harvest_date.replace(day=1)
+        harvest_rows.setdefault(key, []).append(harvest)
+    invoice_rows = {start: [] for start in starts}
+    for invoice in invoices:
+        key = invoice.invoice_date.replace(day=1)
+        invoice_rows.setdefault(key, []).append(invoice)
+    write_off_rows = {start: [] for start in starts}
+    for write_off in write_offs:
+        key = write_off.write_off_date.replace(day=1)
+        write_off_rows.setdefault(key, []).append(write_off)
+
+    summaries = {}
+    for start in starts:
+        month_harvests = harvest_rows.get(start, [])
+        harvest_kg, harvest_cost = harvest_basis_totals(month_harvests)
+        avg_cost = _rate(harvest_cost / harvest_kg) if harvest_kg else ZERO
+        month_invoices = invoice_rows.get(start, [])
+        revenue = sum((invoice.total for invoice in month_invoices), ZERO)
+        cogs = ZERO
+        late_cost = ZERO
+        sold_kg = ZERO
+        for invoice in month_invoices:
+            totals = invoice_totals(invoice)
+            cogs += totals["cogs"]
+            late_cost += totals["late_cost"]
+            sold_kg += sum((line.quantity_kg for line in invoice.lines.all()), ZERO)
+        write_off_value = sum(
+            (item.book_value for item in write_off_rows.get(start, [])), ZERO,
+        )
+        period = periods.get(start)
+        summaries[start] = {
+            "month": start,
+            "harvest_kg": _quantity(harvest_kg),
+            "harvest_cost": _money(harvest_cost),
+            "avg_cost_per_kg": avg_cost,
+            "fruiting_rate": period.rate_per_kg if period else None,
+            "fruiting_status": period.get_status_display() if period else "",
+            "fruiting_is_final": bool(period and period.status == ProductionOverheadPeriod.Status.FINAL),
+            "sold_kg": _quantity(sold_kg),
+            "revenue": _money(revenue),
+            "cogs": _money(cogs),
+            "late_cost": _money(late_cost),
+            "margin": _money(revenue - cogs),
+            "write_off": _money(write_off_value),
+            "invoice_count": len(month_invoices),
+            "has_activity": bool(
+                harvest_kg or month_invoices or write_off_value or period is not None,
+            ),
+        }
+    return summaries
+
+
+def mushroom_month_summary(tenant, month_start):
+    """Ringkasan satu bulan: panen, tarif fruiting, penjualan, dan write-off."""
+    month_start = month_start.replace(day=1)
+    return mushroom_month_summaries(tenant, [month_start])[month_start]
+
+
+def mushroom_monthly_recap(tenant, *, months=12, today=None):
+    """Rekap beberapa bulan terakhir untuk halaman penjualan jamur.
+
+    Bulan tanpa aktivitas dilewati di bagian atas supaya tabel tidak
+    menampilkan baris kosong yang tidak informatif.
+    """
+    today = today or timezone.localdate()
+    current = today.replace(day=1)
+    starts = [shift_month(current, -offset) for offset in range(months - 1, -1, -1)]
+    summaries = mushroom_month_summaries(tenant, starts)
+    rows = [summaries[start] for start in starts]
+    while rows and not rows[0]["has_activity"]:
+        rows.pop(0)
+    # Tampilkan bulan terbaru lebih dulu seperti tabel lain di halaman ini.
+    rows.reverse()
+    return rows
 
 
 # ---------------------------------------------------------------------------
