@@ -68,7 +68,7 @@ pycparser==3.12           # via cffi
 pydyf==0.13.0             # via weasyprint
 pyjwt[crypto]==2.15.1     # via djangorestframework-simplejwt, firebase-admin
 pyphen==0.19.0            # via weasyprint
-python-dateutil==2.9.0.post0  # via celery
+python-dateutil==4.0.0  # via celery
 python-dotenv==1.2.4      # via -r requirements.txt
 pyyaml==6.0.5             # via drf-spectacular
 qrcode[pil]==8.3          # via -r requirements.txt
