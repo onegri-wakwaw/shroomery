@@ -467,6 +467,17 @@ overhead.
 - **Paket**: fitur `portal-customer` di paket **Premium**.
 - Detail lengkap: [DESAIN-PORTAL-PELANGGAN.md](DESAIN-PORTAL-PELANGGAN.md).
 
+Implementasi **PR-1** (2026-12-16): model `PortalAccount` (satu akun global
+per pelanggan: Django `User` + profil `Customer`) dan `PortalTenantAccess`
+(status `pending` → `approved` / `rejected` / `revoked`) dengan migrasi
+`tenancy/0060`. Pelanggan mendaftar di `/portal/register/`, masuk di
+`/portal/login/`, lalu meminta akses tenant di `/portal/tenant/pilih/`; akses
+hanya aktif setelah tenant menyetujuinya di `/portal-pelanggan/`. Pemisahan
+akun ditegakkan di level form (login staf menolak akun portal, login portal
+menolak akun staf) sehingga portal tidak pernah bercampur dengan workspace.
+Profil `Customer` hanya dipakai ulang bila namanya sama, supaya email tanpa
+verifikasi tidak bisa mengambil alih profil pelanggan lain.
+
 ## 9. Admin platform dan URL nyata
 
 | Halaman | URL | Akses |
@@ -490,6 +501,10 @@ overhead.
 | Bahan | `/stock/materials/` | anggota tenant |
 | Pembelian | `/stock/materials/purchases/` | anggota tenant |
 | Pelanggan | `/customers/` | anggota tenant |
+| Portal Pelanggan (publik) | `/portal/`, `/portal/register/`, `/portal/login/` | tamu |
+| Portal Pelanggan (beranda) | `/portal/beranda/`, `/portal/tenant/pilih/` | pelanggan portal |
+| Keluar portal | `/portal/logout/` (POST) | pelanggan portal |
+| Kelola Portal Pelanggan | `/portal-pelanggan/` | owner/admin/manager, fitur `portal-customer` |
 | Produksi baglog | `/production/baglog/{mixing,logging,sterilization,inoculation}/` | sesuai fitur |
 | Overhead produksi | `/production/overhead/` | owner/admin, fitur `production-overhead` |
 | Tutup bulan overhead | `/production/overhead/close/` | owner, POST, fitur `production-overhead` |

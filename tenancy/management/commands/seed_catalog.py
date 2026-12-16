@@ -21,6 +21,7 @@ FEATURES = [
     ("hr", "HR", False, False, 50, None),
     ("seed-production", "Produksi Bibit", False, False, 60, None),
     ("customer", "Customer", False, False, 70, None),
+    ("portal-customer", "Portal Pelanggan", False, False, 80, None),
     ("settings", "Pengaturan", True, False, 90, None),
     ("audit-trail", "Riwayat Perubahan", False, False, 95, None),
 ]

@@ -1,0 +1,63 @@
+{% load static %}<!doctype html>
+<html lang="id" x-data="appShell()" x-init="init()" :class="dark ? 'dark' : ''">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}Portal Pelanggan · Miselium{% endblock %}</title>
+
+  <script>
+    (function() {
+      try {
+        var theme = localStorage.getItem('shroom-theme');
+        if (theme !== 'light') document.documentElement.classList.add('dark');
+      } catch (e) {}
+    })();
+  </script>
+
+  <link rel="stylesheet" href="{% static 'tenancy/app.css' %}?v={{ STATIC_VERSION }}">
+  <link rel="icon" type="image/svg+xml" href="{% static 'tenancy/img/miselium-mark.svg' %}?v={{ STATIC_VERSION }}">
+  <link rel="apple-touch-icon" href="{% static 'tenancy/img/miselium-mark-180.png' %}">
+  <meta name="theme-color" content="#4F7356">
+
+  <script defer src="{% static 'tenancy/app.js' %}?v={{ STATIC_VERSION }}"></script>
+  <script defer src="{% static 'tenancy/vendor/alpinejs-3.17.6.min.js' %}?v={{ STATIC_VERSION }}"></script>
+
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="bg-surface text-fg antialiased">
+{% include 'tenancy/partials/icon_sprite.html' %}
+{% include 'tenancy/partials/toast_host.html' %}
+{% if request.user.is_authenticated %}
+<div data-authenticated-app>
+  <header class="sticky top-0 z-20 border-b border-line bg-surface-raised/95 backdrop-blur">
+    <div class="mx-auto flex h-[72px] max-w-6xl items-center gap-4 px-5">
+      <a href="{% url 'portal-home' %}" class="flex items-center gap-3" aria-label="Miselium — beranda portal">
+        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary text-on-primary">{% include 'tenancy/partials/brand_mark.html' with size='h-6 w-6' %}</span>
+        <span class="leading-none"><span class="block text-sm font-bold tracking-tight">MISELIUM</span><span class="block text-[10px] uppercase tracking-[.2em] text-fg-subtle">Portal Pelanggan</span></span>
+      </a>
+      <nav class="ml-auto flex items-center gap-1 text-sm">
+        <a href="{% url 'portal-home' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-home' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Beranda</a>
+        <a href="{% url 'portal-tenant-picker' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-tenant-picker' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Tenant</a>
+      </nav>
+      <div class="relative" x-data="{open:false}">
+        <button @click="open=!open" @click.outside="open=false" class="flex items-center gap-2 rounded-lg p-1.5 hover:bg-surface-muted">
+          <span class="grid h-8 w-8 place-items-center rounded-full bg-primary-line text-xs font-bold text-primary">{{ request.user.get_full_name|default:request.user.username|slice:':1'|upper }}</span>
+          <span class="hidden text-left sm:block"><span class="block max-w-40 truncate text-xs font-semibold">{{ request.user.get_full_name|default:request.user.username }}</span><span class="block text-[10px] text-fg-subtle">Pelanggan</span></span>
+          <span class="text-fg-subtle">{% include 'tenancy/partials/icon.html' with name='chevron-down' size='h-4 w-4' %}</span>
+        </button>
+        <div x-show="open" x-cloak x-transition class="absolute right-0 mt-2 w-56 overflow-hidden rounded-xl border border-line bg-surface-raised p-1 shadow-xl">
+          <button @click="dark = !dark" class="menu-item w-full"><span class="menu-icon">{% include 'tenancy/partials/icon.html' with name='sun' size='h-4 w-4' %}</span><span>Ganti tema</span></button>
+          <form method="post" action="{% url 'portal-logout' %}">{% csrf_token %}<button type="submit" class="menu-item w-full text-rose-600"><span class="menu-icon">{% include 'tenancy/partials/icon.html' with name='logout' size='h-4 w-4' %}</span><span>Keluar</span></button></form>
+        </div>
+      </div>
+    </div>
+  </header>
+  <main class="mx-auto max-w-6xl px-5 py-7">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="mx-auto max-w-6xl px-5 pb-8 pt-4"><div class="flex flex-wrap justify-between gap-2 border-t border-line pt-4 text-[11px] text-fg-subtle"><span>© {% now 'Y' %} Miselium · Miselia Perkasa Mushroom</span><span>Portal Pelanggan</span></div></footer>
+</div>
+{% else %}
+{% block guest_content %}{% endblock %}
+{% endif %}
+{% block scripts %}{% endblock %}
+</body></html>

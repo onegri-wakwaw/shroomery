@@ -104,8 +104,10 @@ dapat dimatikan per tenant.
 
 Status 2026-12-16: **draf desain disetujui owner** (`docs/DESAIN-PORTAL-PELANGGAN.md`)
 dan implementasi dimulai lewat 3 PR: PR-1 akun portal + persetujuan tenant +
-feature `portal-customer` (Premium), PR-2 notifikasi panen + stok per jenis +
-pembelian portal (tagihan langsung, alokasi FIFO), PR-3 bukti transfer + COD +
+feature `portal-customer` (Premium) — **selesai**: `/portal/register/`,
+`/portal/login/`, pemilih tenant, halaman tenant `/portal-pelanggan/` dengan
+tab setujui/tolak/cabut/aktifkan; PR-2 notifikasi panen + stok per jenis +
+pembelian portal (tagihan langsung, alokasi FIFO); PR-3 bukti transfer + COD +
 histori transaksi. Keputusan owner: tidak ada model pesanan/approval pesanan —
 panen diposting → notifikasi in-app → pelanggan membeli langsung di portal;
 satu akun global per pelanggan, akses wajib disetujui tenant; transfer +

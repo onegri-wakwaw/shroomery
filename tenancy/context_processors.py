@@ -21,6 +21,7 @@ def _get_nav_features(request, tenant):
         "hpp-report": "hpp-report",
         "mushroom-harvest": "harvest-home",
         "mushroom-invoice": "mushroom-invoice",
+        "portal-customer": "portal-management",
         "finance": "finance-dashboard",
         "audit-trail": "audit-trail",
     }

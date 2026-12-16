@@ -1,0 +1,153 @@
+{% extends 'tenancy/base.html' %}
+{% load number_format %}
+{% block title %}Portal Pelanggan · Miselium{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <p class="text-xs text-fg-subtle">Pelanggan</p>
+  <h1 class="mt-1 text-2xl font-bold tracking-tight">Portal Pelanggan</h1>
+  <p class="mt-1 text-sm text-fg-muted">Periksa permintaan akses pelanggan, setujui atau tolak, dan cabut akses yang tidak lagi dipakai.</p>
+</div>
+
+<section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+  {% include 'tenancy/partials/metric.html' with label='Permintaan menunggu' value=pending_accesses|length detail='Belum diputuskan tenant' icon='bell' %}
+  {% include 'tenancy/partials/metric.html' with label='Pelanggan portal' value=approved_accesses|length detail='Akses aktif' icon='customer' %}
+  {% include 'tenancy/partials/metric.html' with label='Akses nonaktif' value=inactive_accesses|length detail='Ditolak atau dicabut' icon='alert' %}
+  {% include 'tenancy/partials/metric.html' with label='Total permintaan' value=access_total detail='Seluruh riwayat akses' icon='receipt' %}
+</section>
+
+<section class="mt-7" x-data="{activeTab: 'pending'}">
+  <div class="mb-3">
+    <h2 class="text-base font-bold">Akses Pelanggan</h2>
+    <p class="mt-1 text-xs text-fg-muted">Pilih tab untuk melihat permintaan, pelanggan aktif, dan akses nonaktif.</p>
+  </div>
+  <div class="border-b border-line" role="tablist" aria-label="Akses pelanggan portal">
+    <button id="portal-pending-tab" class="tab-button" type="button" role="tab" aria-controls="portal-pending-panel" :aria-selected="activeTab === 'pending'" :tabindex="activeTab === 'pending' ? 0 : -1" @click="activeTab = 'pending'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Menunggu <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ pending_accesses|length|angka_ringkas }}</span></button>
+    <button id="portal-approved-tab" class="tab-button" type="button" role="tab" aria-controls="portal-approved-panel" :aria-selected="activeTab === 'approved'" :tabindex="activeTab === 'approved' ? 0 : -1" @click="activeTab = 'approved'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Akses aktif <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ approved_accesses|length|angka_ringkas }}</span></button>
+    <button id="portal-inactive-tab" class="tab-button" type="button" role="tab" aria-controls="portal-inactive-panel" :aria-selected="activeTab === 'inactive'" :tabindex="activeTab === 'inactive' ? 0 : -1" @click="activeTab = 'inactive'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Nonaktif <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ inactive_accesses|length|angka_ringkas }}</span></button>
+  </div>
+
+  <div id="portal-pending-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="portal-pending-tab" x-show="activeTab === 'pending'" x-cloak>
+    <table class="data-table">
+      <thead><tr><th>Pelanggan</th><th>Email</th><th>Telepon</th><th>Diminta</th><th>Catatan</th><th class="text-right">Aksi</th></tr></thead>
+      <tbody>
+        {% for access in pending_accesses %}
+          <tr>
+            <td class="font-semibold">{{ access.customer.name }}</td>
+            <td>{{ access.customer.email|default:"—" }}</td>
+            <td>{{ access.customer.phone|default:"—" }}</td>
+            <td>{{ access.requested_at|date:"d M Y" }}</td>
+            <td class="text-xs text-fg-muted">{{ access.note|default:"—" }}</td>
+            <td class="text-right">
+              {% if can_manage %}
+                <button type="button" class="font-semibold text-primary hover:underline" data-modal-open="portal-access-action-modal" data-access-id="{{ access.pk }}" data-access-action="approve" data-access-name="{{ access.customer.name }}">Setujui</button>
+                <span class="mx-1 text-fg-subtle">·</span>
+                <button type="button" class="font-semibold text-rose-600 hover:underline" data-modal-open="portal-access-action-modal" data-access-id="{{ access.pk }}" data-access-action="reject" data-access-name="{{ access.customer.name }}">Tolak</button>
+              {% else %}<span class="text-fg-subtle">—</span>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="py-10 text-center text-fg-subtle">Tidak ada permintaan akses yang menunggu.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div id="portal-approved-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="portal-approved-tab" x-show="activeTab === 'approved'" x-cloak>
+    <table class="data-table">
+      <thead><tr><th>Pelanggan</th><th>Email</th><th>Telepon</th><th>Disetujui</th><th>Oleh</th><th class="text-right">Aksi</th></tr></thead>
+      <tbody>
+        {% for access in approved_accesses %}
+          <tr>
+            <td class="font-semibold">{{ access.customer.name }}</td>
+            <td>{{ access.customer.email|default:"—" }}</td>
+            <td>{{ access.customer.phone|default:"—" }}</td>
+            <td>{{ access.decided_at|date:"d M Y"|default:"—" }}</td>
+            <td>{{ access.decided_by.get_full_name|default:access.decided_by.username|default:"—" }}</td>
+            <td class="text-right">
+              {% if can_manage %}
+                <button type="button" class="font-semibold text-rose-600 hover:underline" data-modal-open="portal-access-action-modal" data-access-id="{{ access.pk }}" data-access-action="revoke" data-access-name="{{ access.customer.name }}">Cabut akses</button>
+              {% else %}<span class="text-fg-subtle">—</span>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="py-10 text-center text-fg-subtle">Belum ada pelanggan dengan akses portal aktif.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div id="portal-inactive-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="portal-inactive-tab" x-show="activeTab === 'inactive'" x-cloak>
+    <table class="data-table">
+      <thead><tr><th>Pelanggan</th><th>Email</th><th>Status</th><th>Diputuskan</th><th>Catatan</th><th class="text-right">Aksi</th></tr></thead>
+      <tbody>
+        {% for access in inactive_accesses %}
+          <tr>
+            <td class="font-semibold">{{ access.customer.name }}</td>
+            <td>{{ access.customer.email|default:"—" }}</td>
+            <td>{{ access.get_status_display }}</td>
+            <td>{{ access.decided_at|date:"d M Y"|default:"—" }}</td>
+            <td class="text-xs text-fg-muted">{{ access.note|default:"—" }}</td>
+            <td class="text-right">
+              {% if can_manage %}
+                <button type="button" class="font-semibold text-primary hover:underline" data-modal-open="portal-access-action-modal" data-access-id="{{ access.pk }}" data-access-action="restore" data-access-name="{{ access.customer.name }}">Aktifkan kembali</button>
+              {% else %}<span class="text-fg-subtle">—</span>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="py-10 text-center text-fg-subtle">Belum ada akses nonaktif.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if can_manage %}
+<dialog id="portal-access-action-modal" class="mp-form-dialog" aria-labelledby="portal-access-action-title">
+  <form method="post" class="mp-form-dialog__body">{% csrf_token %}
+    <input type="hidden" name="action" id="portal-access-action-input" value="approve">
+    <input type="hidden" name="access_id" id="portal-access-id-input" value="">
+    <div class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="portal-access-action-title" class="text-lg font-bold">Konfirmasi akses portal</h2>
+        <p class="mt-1 text-sm text-fg-muted" id="portal-access-action-description">Pelanggan dapat memakai portal tenant ini setelah disetujui.</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" aria-label="Tutup" onclick="this.closest('dialog').close()">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </div>
+    <div class="mb-4">
+      <label for="portal-access-note" class="mb-1.5 block text-xs font-semibold text-fg-muted">Catatan (opsional)</label>
+      <textarea id="portal-access-note" name="note" rows="2" maxlength="240" class="form-field" placeholder="Contoh: pelanggan langganan, order rutin"></textarea>
+    </div>
+    <div class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Batal</button>
+      <button type="submit" class="btn-primary" id="portal-access-action-submit">Setujui</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if can_manage %}
+<script>
+  (function() {
+    const labels = {
+      approve: {title: 'Setujui akses portal', submit: 'Setujui', description: 'Pelanggan dapat memakai portal tenant ini setelah disetujui.'},
+      reject: {title: 'Tolak permintaan akses', submit: 'Tolak', description: 'Permintaan akan ditandai ditolak. Pelanggan dapat mengirim permintaan baru.'},
+      revoke: {title: 'Cabut akses portal', submit: 'Cabut akses', description: 'Pelanggan tidak lagi dapat memakai portal tenant ini.'},
+      restore: {title: 'Aktifkan kembali akses', submit: 'Aktifkan kembali', description: 'Akses portal pelanggan diaktifkan kembali.'},
+    };
+    document.querySelectorAll('[data-access-action]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const action = button.dataset.accessAction;
+        const copy = labels[action] || labels.approve;
+        const name = button.dataset.accessName || '';
+        document.getElementById('portal-access-action-input').value = action;
+        document.getElementById('portal-access-id-input').value = button.dataset.accessId || '';
+        document.getElementById('portal-access-action-title').textContent = copy.title;
+        document.getElementById('portal-access-action-submit').textContent = copy.submit;
+        document.getElementById('portal-access-action-description').textContent = copy.description + (name ? ' (' + name + ')' : '');
+      });
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

@@ -30,3 +30,6 @@ from .inventory import (
     MAX_PURCHASE_LINES, MaterialPurchaseForm, MaterialPurchaseLineForm,
     MaterialPurchasePaymentForm,
 )
+from .portal import (
+    PortalAccessRequestForm, PortalLoginForm, PortalRegistrationForm,
+)

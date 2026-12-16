@@ -1,0 +1,59 @@
+{% extends 'portal/base.html' %}
+{% block title %}Beranda · Portal Pelanggan Miselium{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <p class="text-xs text-fg-subtle">Portal Pelanggan</p>
+  <h1 class="mt-1 text-2xl font-bold tracking-tight">Halo, {{ customer.name }}</h1>
+  <p class="mt-1 text-sm text-fg-muted">Pantau akses tenant Anda. Panen, stok, dan tagihan akan tampil di sini setelah tenant menyetujui akses.</p>
+</div>
+
+<section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+  <article class="rounded-2xl border border-line bg-surface-raised p-4">
+    <p class="text-xs font-medium text-fg-muted">Tenant aktif</p>
+    <p class="mt-2 text-2xl font-bold">{{ approved_count }}</p>
+    <p class="mt-1 text-xs text-fg-subtle">tenant yang telah menyetujui akses Anda</p>
+  </article>
+  <article class="rounded-2xl border border-line bg-surface-raised p-4">
+    <p class="text-xs font-medium text-fg-muted">Menunggu persetujuan</p>
+    <p class="mt-2 text-2xl font-bold">{{ pending_count }}</p>
+    <p class="mt-1 text-xs text-fg-subtle">permintaan akses yang belum diputuskan tenant</p>
+  </article>
+  <article class="rounded-2xl border border-line bg-surface-raised p-4">
+    <p class="text-xs font-medium text-fg-muted">Email akun</p>
+    <p class="mt-2 truncate text-lg font-bold">{{ customer.email }}</p>
+    <p class="mt-1 text-xs text-fg-subtle">digunakan untuk masuk ke portal</p>
+  </article>
+</section>
+
+<section class="mt-7">
+  <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h2 class="text-base font-bold">Tenant Anda</h2>
+      <p class="mt-1 text-xs text-fg-muted">Akses baru perlu disetujui tenant sebelum bisa dipakai.</p>
+    </div>
+    <a class="btn-secondary" href="{% url 'portal-tenant-picker' %}">Kelola akses tenant</a>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Tenant</th><th>Status</th><th>Diminta</th><th>Diputuskan</th></tr></thead>
+      <tbody>
+        {% for access in accesses %}
+          <tr>
+            <td class="font-semibold">{{ access.tenant.name }}</td>
+            <td>
+              {% if access.status == 'approved' %}<span class="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700">Disetujui</span>
+              {% elif access.status == 'pending' %}<span class="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Menunggu persetujuan</span>
+              {% elif access.status == 'rejected' %}<span class="rounded-full bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700">Ditolak</span>
+              {% else %}<span class="rounded-full bg-surface-muted px-2 py-1 text-[10px] font-semibold text-fg-muted">Dicabut</span>{% endif %}
+            </td>
+            <td>{{ access.requested_at|date:"d M Y" }}</td>
+            <td>{% if access.decided_at %}{{ access.decided_at|date:"d M Y" }}{% else %}—{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="py-10 text-center text-fg-subtle">Belum ada akses tenant.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

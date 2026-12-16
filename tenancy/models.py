@@ -2785,3 +2785,86 @@ class MachineUsage(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Snapshot pemakaian mesin tidak dapat dihapus.")
+
+
+class PortalAccount(models.Model):
+    """Akun Portal Pelanggan: satu kredensial untuk satu profil Customer global.
+
+    Akun portal bersifat global (satu pelanggan satu akun) dan tidak memakai
+    ``Membership``. Pelanggan memakai akun yang sama di semua tenant yang
+    menyetujuinya lewat ``PortalTenantAccess``.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="portal_account",
+    )
+    customer = models.OneToOneField(
+        Customer, on_delete=models.PROTECT, related_name="portal_account",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"{self.customer.name} · {self.user.username}"
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Akun portal pelanggan tidak dapat dipindahkan ke pengguna lain.")
+        if Membership.objects.filter(user=self.user, is_active=True).exists():
+            raise ValueError(
+                "Akun staf tenant tidak dapat sekaligus menjadi akun portal pelanggan."
+            )
+        if not (self.customer.email or "").strip():
+            raise ValueError("Pelanggan portal wajib memiliki email untuk masuk.")
+        super().save(*args, **kwargs)
+
+
+class PortalTenantAccess(models.Model):
+    """Akses pelanggan ke portal sebuah tenant; persetujuan tenant wajib.
+
+    Pelanggan sendiri memilih tenant yang ingin dipakai, tetapi akses baru
+    aktif setelah tenant menyetujuinya (keputusan owner 2026-12-16).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Menunggu persetujuan"
+        APPROVED = "approved", "Disetujui"
+        REJECTED = "rejected", "Ditolak"
+        REVOKED = "revoked", "Dicabut"
+
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="portal_accesses",
+    )
+    customer = models.ForeignKey(
+        Customer, on_delete=models.CASCADE, related_name="portal_accesses",
+    )
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True,
+    )
+    requested_at = models.DateTimeField(default=timezone.now)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="portal_access_decisions",
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=240, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-requested_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "customer"], name="uniq_portal_access_tenant_customer",
+            ),
+        ]
+        indexes = [models.Index(fields=["tenant", "status"])]
+
+    def __str__(self):
+        return f"{self.customer.name} · {self.tenant.name} · {self.get_status_display()}"
+
+    def save(self, *args, **kwargs):
+        if self.tenant.status != Tenant.Status.ACTIVE:
+            raise ValueError("Akses portal hanya dapat dibuat untuk tenant aktif.")
+        super().save(*args, **kwargs)
