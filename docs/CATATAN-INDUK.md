@@ -371,6 +371,13 @@ menetapkan standar.
   jamur segar). Tutup bulan fruiting mengunci tarif per kg dan mencatat selisih
   terhadap tarif provisional sebagai `HarvestCostAdjustment` bertanda; snapshot
   `oh_per_kg` panen tidak ditimpa. Jurnal GL untuk true-up fruiting belum ada.
+- Penjualan jamur segar terbit langsung tanpa pesanan/reservasi (Q9). Baris
+  tagihan membekukan HPP rata-rata berjalan per lot beserta basisnya
+  (`cost_basis_kg` + `cost_basis_total`), sehingga true-up tarif fruiting
+  menjadi `MushroomLateCost` bertanda tanpa mengubah snapshot. Stok jamur per
+  lot diturunkan dari panen dikurangi terjual dan write-off; tidak ada tabel
+  stok terpisah. Write-off busuk keluar dari 1330, afkir baglog akhir siklus
+  keluar dari 1320, keduanya dibebankan ke 6180. Jurnal late cost belum ada.
 
 ## 6. Format angka
 
@@ -463,6 +470,8 @@ overhead.
 | Tutup bulan overhead | `/production/overhead/close/` | owner, POST, fitur `production-overhead` |
 | Stok/inkubasi/kumbung | `/production/baglog/{stock,incubation,kumbung}/` | sesuai fitur |
 | Penjualan baglog | `/production/baglog/sales/` | sesuai fitur |
+| Panen jamur segar | `/production/baglog/harvest/` | sesuai fitur `mushroom-harvest` |
+| Penjualan jamur segar | `/production/mushroom/sales/` | sesuai fitur `mushroom-invoice` |
 | Laporan HPP | `/reports/hpp/`, `/reports/hpp/pdf/`, `/reports/hpp/excel/` | owner/admin/manager, fitur `hpp-report` |
 | API | `/api/` | token |
 | Cabut token API | `/api/auth/token/revoke/` | token/sesi pengguna |
@@ -550,7 +559,7 @@ Superadmin hanya bisa membuka Django Admin lewat menu bila `DJANGO_ADMIN_ENABLED
 | M1–M2 alur lot & layar produksi | selesai |
 | M3 bahan/resep/overhead | selesai, divalidasi dogfooding |
 | M4 bibit F0/F1/F2 | backend + UI selesai |
-| M5 panen/penjualan/laporan | sebagian; laporan HPP, input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, HPP penjualan baglog, dan ledger late cost selesai; panen jamur segar (pool fruiting + harvest + jurnal kapitalisasi) selesai di PR-1, penjualan jamur segar belum |
+| M5 panen/penjualan/laporan | sebagian; laporan HPP, input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, HPP penjualan baglog, dan ledger late cost selesai; panen jamur segar (pool fruiting + harvest + jurnal kapitalisasi) selesai di PR-1; penjualan jamur segar (harga, tagihan, pembayaran, write-off, late cost, halaman penjualan) selesai di PR-2; rekap bulanan dan jurnal late cost belum |
 | M5b portal & pesanan | sebagian |
 | M6 siap pilot | sebagian; throttle login, verifikasi email, reset kata sandi, kebijakan admin, dan sesi idle selesai; backup/monitoring belum |
 | M5c kepegawaian, absensi, payroll | belum; desain & keputusan tercatat |

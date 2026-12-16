@@ -1,0 +1,335 @@
+{% extends 'tenancy/base.html' %}
+{% load number_format %}
+{% block title %}Penjualan Jamur Segar · Miselium{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <p class="text-xs text-fg-subtle">Jamur Segar / Penjualan</p>
+  <h1 class="mt-1 text-2xl font-bold tracking-tight">Penjualan Jamur Segar</h1>
+  <p class="mt-1 text-sm text-fg-muted">Kelola harga per kg, tagihan langsung tanpa pesanan, pembayaran, dan write-off nilai buku jamur.</p>
+</div>
+
+<section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+  {% include 'tenancy/partials/metric.html' with label='Stok jamur' value=metrics.available_kg|angka_ringkas detail='Kg dipanen belum terjual' icon='mushroom' %}
+  {% include 'tenancy/partials/metric.html' with label='Nilai persediaan' value=metrics.inventory_value|rupiah detail='Stok dikali HPP rata-rata lot' icon='coins' %}
+  {% include 'tenancy/partials/metric.html' with label='Tagihan terbit' value=metrics.invoice_count|angka_ringkas detail='Jumlah tagihan jamur segar' icon='receipt' %}
+  {% include 'tenancy/partials/metric.html' with label='Piutang berjalan' value=metrics.receivable|rupiah detail='Sisa tagihan yang belum dibayar' icon='cart' %}
+</section>
+
+<section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+  {% include 'tenancy/partials/metric.html' with label='Pendapatan bulan ini' value=monthly_metrics.revenue|rupiah detail='Total tagihan terbit bulan ini' icon='coins' %}
+  {% include 'tenancy/partials/metric.html' with label='HPP bulan ini' value=monthly_metrics.cogs|rupiah detail='HPP snapshot ditambah late cost' icon='package' %}
+  {% include 'tenancy/partials/metric.html' with label='Margin kotor' value=monthly_metrics.margin|rupiah detail='Pendapatan dikurangi HPP' icon='sparkles' %}
+  {% include 'tenancy/partials/metric.html' with label='Write-off bulan ini' value=monthly_metrics.write_off|rupiah detail='Nilai buku jamur keluar bulan ini' icon='alert' %}
+</section>
+
+<section class="no-print mt-6 rounded-2xl border border-primary-line bg-primary-soft/70 p-4 dark:bg-primary-soft/10">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="text-sm font-semibold">Aksi Penjualan Jamur Segar</h2>
+      <p class="mt-1 text-xs text-fg-muted">Harga dibekukan saat tagihan terbit. HPP memakai rata-rata berjalan lot saat tagihan dibuat.</p>
+    </div>
+    {% if can_manage %}
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="btn-primary" data-modal-open="mushroom-invoice-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Buat Tagihan</button>
+        <button type="button" class="btn-secondary" data-modal-open="mushroom-payment-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Catat Pembayaran</button>
+        <button type="button" class="btn-secondary" data-modal-open="mushroom-price-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Atur Harga</button>
+        <button type="button" class="btn-secondary" data-modal-open="mushroom-spoilage-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Write-off Busuk</button>
+        <button type="button" class="btn-secondary" data-modal-open="mushroom-retirement-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Afkir Baglog</button>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="mt-7">
+  <div class="mb-3">
+    <h2 class="text-base font-bold">Stok Jamur per Lot</h2>
+    <p class="mt-1 text-xs text-fg-muted">Saldo = kg dipanen − kg terjual − kg busuk. Rata-rata HPP dihitung dari seluruh panen lot.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Jenis</th><th>Lot</th><th class="text-right">Dipanen</th><th class="text-right">Terjual</th><th class="text-right">Busuk</th><th class="text-right">Tersedia</th><th class="text-right">HPP rata-rata/kg</th></tr></thead>
+      <tbody>
+        {% for row in stock_rows %}
+          <tr>
+            <td>{{ row.variety.name }}</td>
+            <td class="font-medium">{{ row.allocation.lot_number|default:"—" }}</td>
+            <td class="text-right">{{ row.harvested_kg|angka_ringkas }}</td>
+            <td class="text-right">{{ row.sold_kg|angka_ringkas }}</td>
+            <td class="text-right">{{ row.spoiled_kg|angka_ringkas }}</td>
+            <td class="text-right font-semibold">{{ row.available_kg|angka_ringkas }}</td>
+            <td class="text-right">{{ row.average_cost_per_kg|rupiah }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="py-10 text-center text-fg-subtle">Belum ada stok jamur. Catat panen terlebih dahulu.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="mt-7">
+  <div class="mb-3">
+    <h2 class="text-base font-bold">Tagihan Jamur Segar</h2>
+    <p class="mt-1 text-xs text-fg-muted">Sisa tagihan dihitung dari nilai tagihan dikurangi pembayaran yang tercatat. HPP awal dibekukan saat tagihan terbit; late cost koreksi tarif fruiting final dicatat terpisah.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Tanggal / Nomor</th><th>Pelanggan</th><th>Rincian</th><th class="text-right">Total</th><th class="text-right">HPP awal</th><th class="text-right">Late cost</th><th class="text-right">Margin</th><th class="text-right">Dibayar</th><th class="text-right">Sisa</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for invoice in invoices %}
+          <tr>
+            <td><span class="block font-semibold">{{ invoice.invoice_number }}</span><span class="text-xs text-fg-muted">{{ invoice.invoice_date|date:"d M Y" }}</span></td>
+            <td>{{ invoice.customer.customer.name }}</td>
+            <td>{% for line in invoice.lines.all %}<span class="block">{{ line.variety.name }} · lot {{ line.allocation.lot_number|default:"—" }} ({{ line.quantity_kg|angka_ringkas }} kg)</span>{% endfor %}</td>
+            <td class="text-right font-semibold">{{ invoice.total|rupiah }}</td>
+            <td class="text-right"><span class="block">{{ invoice.cogs_base|rupiah }}</span><span class="text-xs text-fg-subtle">HPP {{ invoice.cost_status_label|lower }}</span></td>
+            <td class="text-right">{{ invoice.late_cost_total|rupiah }}</td>
+            <td class="text-right font-semibold">{{ invoice.gross_margin|rupiah }}</td>
+            <td class="text-right">{{ invoice.paid_total|rupiah }}</td>
+            <td class="text-right">{{ invoice.balance|rupiah }}</td>
+            <td>{{ invoice.payment_status }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="10" class="py-10 text-center text-fg-subtle">Belum ada tagihan jamur segar.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="mt-7">
+  <div class="mb-3">
+    <h2 class="text-base font-bold">Harga Jamur Segar</h2>
+    <p class="mt-1 text-xs text-fg-muted">Harga dasar berlaku jika belum ada harga khusus pelanggan; riwayat harga tidak diedit.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Jenis</th><th>Pelanggan</th><th class="text-right">Harga / kg</th><th>Berlaku mulai</th></tr></thead>
+      <tbody>
+        {% for price in prices %}
+          <tr>
+            <td>{{ price.variety.name }}</td>
+            <td>{% if price.customer %}{{ price.customer.customer.name }}{% else %}Harga dasar tenant{% endif %}</td>
+            <td class="text-right font-semibold">{{ price.price_per_kg|rupiah }}</td>
+            <td>{{ price.effective_from|date:"d M Y" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="py-8 text-center text-fg-subtle">Harga belum diatur. Tambahkan harga dasar per jenis jamur.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="mt-7">
+  <div class="mb-3">
+    <h2 class="text-base font-bold">Write-off Nilai Buku</h2>
+    <p class="mt-1 text-xs text-fg-muted">Jamur busuk keluar dari persediaan 1330; afkir baglog akhir siklus keluar dari 1320.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Tanggal</th><th>Jenis</th><th>Lot</th><th>Alasan</th><th class="text-right">Jumlah</th><th class="text-right">Nilai buku</th></tr></thead>
+      <tbody>
+        {% for write_off in write_offs %}
+          <tr>
+            <td class="whitespace-nowrap">{{ write_off.write_off_date|date:"d M Y" }}</td>
+            <td>{{ write_off.allocation.variety.name }}</td>
+            <td>{{ write_off.allocation.lot_number|default:"—" }}</td>
+            <td>{{ write_off.get_category_display }}</td>
+            <td class="text-right">{% if write_off.category == 'spoiled' %}{{ write_off.quantity_kg|angka_ringkas }} kg{% else %}{{ write_off.quantity_baglog|angka_ringkas }} baglog{% endif %}</td>
+            <td class="text-right font-semibold">{{ write_off.book_value|rupiah }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="py-8 text-center text-fg-subtle">Belum ada write-off.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<footer class="mt-8 flex justify-between border-t border-line pt-4 text-[11px] text-fg-subtle">
+  <span>© {% now 'Y' %} Miselium · Miselia Perkasa Mushroom</span>
+  <span>{{ tenant.name }} · Penjualan Jamur Segar</span>
+</footer>
+
+{% if can_manage %}
+<dialog id="mushroom-invoice-modal" class="mp-form-dialog" aria-labelledby="mushroom-invoice-title"{% if modal_open == 'invoice' %} data-open-on-load="true"{% endif %}>
+  <form method="post" class="mp-form-dialog__body" aria-label="Buat tagihan jamur segar"{% if invoice_form.errors or line_formset.errors %} data-validation-failed="true"{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="action" value="create_invoice">
+    <header class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="mushroom-invoice-title" class="text-lg font-bold">Buat Tagihan Jamur Segar</h2>
+        <p class="mt-1 text-xs text-fg-muted">Tagihan terbit langsung; tidak ada alur pesanan atau reservasi untuk v1.</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
+      {% if invoice_form.non_field_errors or line_formset.non_form_errors %}
+        <p class="field-error-tooltip mb-3" role="alert">{{ invoice_form.non_field_errors }}{{ line_formset.non_form_errors }}</p>
+      {% endif %}
+      <fieldset class="form-panel">
+        <legend class="px-2 text-sm font-semibold">Informasi Tagihan</legend>
+        <div class="grid gap-4 sm:grid-cols-2">
+          {% for field in invoice_form %}
+            <div>
+              <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold text-fg-muted">{{ field.label }}</label>
+              {{ field }}
+              {% for error in field.errors %}<p class="field-error-tooltip" role="alert">{{ error }}</p>{% endfor %}
+            </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <fieldset class="form-panel mt-4">
+        <legend class="px-2 text-sm font-semibold">Rincian Jamur</legend>
+        <p class="mb-3 text-xs text-fg-muted">Harga per kg boleh dikosongkan untuk memakai harga daftar yang berlaku. HPP memakai rata-rata berjalan lot.</p>
+        {{ line_formset.management_form }}
+        <div class="grid gap-4 md:grid-cols-2">
+          {% for row in line_formset %}
+            <div class="grid grid-cols-2 gap-3 rounded-lg border border-line p-3">
+              {% for field in row %}
+                <div class="{% if field.name == 'allocation' %}col-span-2{% endif %}">
+                  <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold text-fg-muted">{{ field.label }}</label>
+                  {{ field }}
+                  {% for error in field.errors %}<p class="field-error-tooltip" role="alert">{{ error }}</p>{% endfor %}
+                  {% if field.help_text %}<p class="mt-1 text-[11px] text-fg-muted">{{ field.help_text }}</p>{% endif %}
+                </div>
+              {% endfor %}
+            </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+    </div>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-primary">Terbitkan Tagihan</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="mushroom-payment-modal" class="mp-form-dialog" aria-labelledby="mushroom-payment-title"{% if modal_open == 'payment' %} data-open-on-load="true"{% endif %}>
+  <form method="post" class="mp-form-dialog__body" aria-label="Catat pembayaran jamur segar"{% if payment_form.errors or invoice_choice_form.errors %} data-validation-failed="true"{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="action" value="record_payment">
+    <header class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="mushroom-payment-title" class="text-lg font-bold">Catat Pembayaran</h2>
+        <p class="mt-1 text-xs text-fg-muted">Pembayaran sebagian diperbolehkan dan tidak boleh melampaui sisa tagihan.</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
+      {% if payment_form.non_field_errors %}<p class="field-error-tooltip mb-3" role="alert">{{ payment_form.non_field_errors }}</p>{% endif %}
+      <div>
+        <label for="{{ invoice_choice_form.invoice.id_for_label }}" class="mb-1 block text-xs font-semibold text-fg-muted">Tagihan</label>
+        {{ invoice_choice_form.invoice }}
+        {% for error in invoice_choice_form.invoice.errors %}<p class="field-error-tooltip" role="alert">{{ error }}</p>{% endfor %}
+      </div>
+      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        {% for field in payment_form %}
+          <div>
+            <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold text-fg-muted">{{ field.label }}</label>
+            {{ field }}
+            {% for error in field.errors %}<p class="field-error-tooltip" role="alert">{{ error }}</p>{% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-primary">Simpan Pembayaran</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="mushroom-price-modal" class="mp-form-dialog" aria-labelledby="mushroom-price-title"{% if modal_open == 'price' %} data-open-on-load="true"{% endif %}>
+  <form method="post" class="mp-form-dialog__body" aria-label="Atur harga jamur segar"{% if price_form.errors %} data-validation-failed="true"{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="action" value="save_price">
+    <header class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="mushroom-price-title" class="text-lg font-bold">Atur Harga Jamur Segar</h2>
+        <p class="mt-1 text-xs text-fg-muted">Harga lama dipertahankan; tambahkan harga baru dengan tanggal berlaku.</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
+      {% if price_form.non_field_errors %}<p class="field-error-tooltip mb-3" role="alert">{{ price_form.non_field_errors }}</p>{% endif %}
+      <div class="grid gap-4 sm:grid-cols-2">
+        {% for field in price_form %}
+          <div>
+            <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold text-fg-muted">{{ field.label }}</label>
+            {{ field }}
+            {% for error in field.errors %}<p class="field-error-tooltip" role="alert">{{ error }}</p>{% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-primary">Simpan Harga</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="mushroom-spoilage-modal" class="mp-form-dialog" aria-labelledby="mushroom-spoilage-title"{% if modal_open == 'spoilage' %} data-open-on-load="true"{% endif %}>
+  <form method="post" class="mp-form-dialog__body" aria-label="Write-off jamur busuk"{% if spoilage_form.errors %} data-validation-failed="true"{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="action" value="write_off_spoiled">
+    <header class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="mushroom-spoilage-title" class="text-lg font-bold">Write-off Jamur Busuk</h2>
+        <p class="mt-1 text-xs text-fg-muted">Nilai buku keluar memakai rata-rata HPP lot dan dibebankan ke akun 6180.</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
+      {% if spoilage_form.non_field_errors %}<p class="field-error-tooltip mb-3" role="alert">{{ spoilage_form.non_field_errors }}</p>{% endif %}
+      <div class="grid gap-4 sm:grid-cols-2">
+        {% for field in spoilage_form %}
+          <div class="{% if field.name == 'allocation' %}sm:col-span-2{% endif %}">
+            <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold text-fg-muted">{{ field.label }}</label>
+            {{ field }}
+            {% for error in field.errors %}<p class="field-error-tooltip" role="alert">{{ error }}</p>{% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-primary">Catat Write-off</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="mushroom-retirement-modal" class="mp-form-dialog" aria-labelledby="mushroom-retirement-title"{% if modal_open == 'retirement' %} data-open-on-load="true"{% endif %}>
+  <form method="post" class="mp-form-dialog__body" aria-label="Afkir baglog akhir siklus"{% if retirement_form.errors %} data-validation-failed="true"{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="action" value="write_off_baglog">
+    <header class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="mushroom-retirement-title" class="text-lg font-bold">Afkir Baglog Akhir Siklus</h2>
+        <p class="mt-1 text-xs text-fg-muted">Baglog yang sudah tidak produktif dikeluarkan dari rak; nilai buku dibebankan ke akun 6180.</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
+      {% if retirement_form.non_field_errors %}<p class="field-error-tooltip mb-3" role="alert">{{ retirement_form.non_field_errors }}</p>{% endif %}
+      <div class="grid gap-4 sm:grid-cols-2">
+        {% for field in retirement_form %}
+          <div class="{% if field.name == 'allocation' or field.name == 'rack' %}sm:col-span-2{% endif %}">
+            <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold text-fg-muted">{{ field.label }}</label>
+            {{ field }}
+            {% for error in field.errors %}<p class="field-error-tooltip" role="alert">{{ error }}</p>{% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-primary">Catat Afkir</button>
+    </footer>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}

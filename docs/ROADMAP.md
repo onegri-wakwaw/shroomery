@@ -56,9 +56,14 @@ dibatasi; perubahan status tenant tercatat.
 - [x] Pool overhead fruiting per bulan (tarif per kg panen) dan model `Harvest`
   dengan konversi biaya baglog saat afkir, ledger rak, jurnal kapitalisasi
   1330/1320/1340, serta true-up bertanda saat tutup bulan fruiting.
+- [x] Penjualan jamur segar: daftar harga per jenis/pelanggan, tagihan
+  langsung tanpa pesanan, pembayaran, write-off busuk/afkir baglog dengan
+  jurnal 1330/1320 dan beban 6180, `MushroomLateCost` saat tarif fruiting
+  final, serta halaman penjualan `/production/mushroom/sales/`.
+- [ ] Rekap bulanan Jamur Segar (kg panen, tarif fruiting, HPP/kg rata-rata,
+  pendapatan, COGS, margin) sebagai tab di halaman penjualan, plus polish
+  navigasi/katalog fitur (PR-3).
 - [ ] Jurnal late cost dan penilaian persediaan/WIP kumbung.
-- [ ] Penjualan jamur segar: daftar harga, tagihan + pembayaran, write-off,
-  `MushroomLateCost`, dan halaman penjualan (PR-2/PR-3 modul Jamur Segar).
 
 **Kriteria keluar:** pemilik bisa menutup satu bulan dan mencetak HPP tanpa
 hitung manual; tes memakai angka hitung tangan.
