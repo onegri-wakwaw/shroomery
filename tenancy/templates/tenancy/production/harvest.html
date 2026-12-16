@@ -1,0 +1,132 @@
+{% extends 'tenancy/base.html' %}
+{% load number_format %}
+{% block title %}Panen Jamur Segar · Miselium{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <p class="text-xs text-fg-subtle">Jamur Segar / Panen</p>
+  <h1 class="mt-1 text-2xl font-bold tracking-tight">Panen Jamur Segar</h1>
+  <p class="mt-1 text-sm text-fg-muted">Catat panen dari rak Kumbung, konversi biaya baglog yang diafkir, dan kunci tarif overhead fruiting per kg.</p>
+</div>
+
+<section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+  {% include 'tenancy/partials/metric.html' with label='Total panen' value=summary.total_kg|angka_ringkas detail='Kg panen bulan ini' icon='mushroom' %}
+  {% include 'tenancy/partials/metric.html' with label='Total biaya panen' value=summary.total_cost|rupiah detail='Baglog diafkir + fruiting' icon='coins' %}
+  {% include 'tenancy/partials/metric.html' with label='Biaya rata-rata' value=summary.avg_cost_per_kg|rupiah detail='Per kg panen bulan ini' icon='receipt' %}
+  {% include 'tenancy/partials/metric.html' with label='Baglog diafkir' value=summary.baglogs_retired|angka_ringkas detail='Baglog keluar dari rak' icon='boxes' %}
+</section>
+
+<section class="no-print mt-6 rounded-2xl border border-primary-line bg-primary-soft/70 p-4 dark:bg-primary-soft/10">
+  <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+    <div>
+      <h2 class="text-sm font-semibold">Aksi Panen</h2>
+      <p class="mt-1 text-xs text-fg-muted">Pilih bulan untuk melihat rekap. Panen dicatat per lot dan rak Kumbung.</p>
+    </div>
+    <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+      <form method="get" class="flex flex-wrap items-end gap-2">
+        <label class="text-xs font-medium" for="harvest-month">Bulan</label>
+        <input id="harvest-month" type="month" name="month" value="{{ month_value }}" class="form-field w-auto py-2" max="{{ current_month_value }}">
+        <button class="btn-secondary">Tampilkan</button>
+        <a href="?month={{ current_month_value }}" class="btn-secondary">Bulan ini</a>
+      </form>
+      <div class="flex flex-wrap gap-2 sm:border-l sm:border-primary-line sm:pl-3">
+        <button type="button" class="btn-primary" data-modal-open="harvest-modal"{% if not lot_options %} disabled{% endif %}>{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Catat panen</button>
+      </div>
+    </div>
+  </div>
+  {% if not lot_options %}
+    <p class="mt-3 text-xs text-amber-700 dark:text-amber-300">Belum ada baglog di rak Kumbung. Pindahkan baglog ke lokasi Kumbung terlebih dahulu sebelum mencatat panen.</p>
+  {% endif %}
+</section>
+
+<section class="mt-7">
+  <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h2 class="text-base font-bold">Rekap panen — {{ month_label }}</h2>
+      <p class="mt-1 text-xs text-fg-muted">Biaya baglog dikonversi saat afkir; tarif fruiting memakai tarif final terakhir sebagai provisional.</p>
+    </div>
+    <span class="rounded-full bg-surface-muted px-2.5 py-1 text-[11px] font-semibold text-fg-muted">{{ summary.count }} catatan panen</span>
+  </div>
+
+  <div class="mb-3 flex flex-wrap gap-2">
+    <span class="rounded-full border border-line bg-surface-raised px-2.5 py-1 text-[11px] text-fg-muted">Tarif provisional fruiting · {{ summary.provisional_oh_per_kg|rupiah }}/kg</span>
+    {% if overhead_available %}
+      <a href="{% url 'production-overhead' %}?month={{ month_value }}&scope=fruiting" class="rounded-full border border-line bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-primary hover:underline">Kelola pool fruiting</a>
+    {% endif %}
+  </div>
+
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Tanggal</th><th>Lot</th><th>Rak</th><th class="text-right">Kg</th>
+          <th class="text-right">Baglog afkir</th><th class="text-right">Biaya baglog</th>
+          <th class="text-right">Tarif fruiting/kg</th><th class="text-right">Total biaya</th>
+          <th class="text-right">HPP/kg</th><th class="text-right">Penyesuaian</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for harvest in harvests %}
+          <tr>
+            <td class="whitespace-nowrap">{{ harvest.harvest_date|date:"d M Y" }}</td>
+            <td class="font-medium">{{ harvest.allocation.lot_number|default:"—" }}</td>
+            <td>{{ harvest.rack.code|default:harvest.rack.name }}</td>
+            <td class="text-right">{{ harvest.quantity_kg|angka_ringkas }}</td>
+            <td class="text-right">{{ harvest.baglogs_retired|angka_ringkas }}</td>
+            <td class="text-right">{{ harvest.baglog_cost_converted|rupiah }}</td>
+            <td class="text-right">{{ harvest.oh_per_kg|rupiah }}</td>
+            <td class="text-right font-semibold">{{ harvest.harvest_cost_total|rupiah }}</td>
+            <td class="text-right">{{ harvest.cost_per_kg|rupiah }}</td>
+            <td class="text-right {% if harvest.adjustment_total > 0 %}text-emerald-700 dark:text-emerald-300{% elif harvest.adjustment_total < 0 %}text-rose-600{% endif %}">{{ harvest.adjustment_total|default_if_none:"0"|rupiah }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="10" class="py-12 text-center text-fg-subtle">Belum ada panen pada bulan ini. Gunakan tombol Catat panen untuk mencatat hasil pertama.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <p class="mt-3 text-xs text-fg-muted">Panen bersifat permanen: data tidak dapat diedit atau dihapus. Koreksi dilakukan lewat catatan baru pada bulan berjalan.</p>
+</section>
+
+<footer class="mt-8 flex justify-between border-t border-line pt-4 text-[11px] text-fg-subtle">
+  <span>© {% now 'Y' %} Miselium · Miselia Perkasa Mushroom</span>
+  <span>{{ tenant.name }} · Panen Jamur Segar</span>
+</footer>
+
+<dialog id="harvest-modal" class="mp-form-dialog" aria-labelledby="harvest-modal-title" {% if open_modal == 'add' %}data-open-on-load="true"{% endif %}>
+  <form method="post" action="{% url 'harvest-home' %}" class="mp-form-dialog__body" aria-label="Catat panen jamur segar"{% if form.errors %} data-validation-failed="true"{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="action" value="save_harvest">
+    <div class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="harvest-modal-title" class="text-lg font-bold">Catat panen</h2>
+        <p class="mt-1 text-sm text-fg-muted">Pilih lot dan rak Kumbung, lalu isi kg panen serta baglog yang diafkir.</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" aria-label="Tutup" data-modal-close>{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </div>
+    <div class="mp-form-dialog__scroll-body">
+      {% for error in form.non_field_errors %}
+        <p class="field-error-tooltip mb-3" role="alert">{{ error }}</p>
+      {% endfor %}
+      <fieldset class="form-panel">
+        <legend class="px-2 text-sm font-semibold">Data panen</legend>
+        <div class="grid gap-4 sm:grid-cols-2">
+          {% for field in form %}
+            <div class="{% if field.name == 'pair' or field.name == 'note' %}sm:col-span-2{% endif %}">
+              <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold text-fg-muted">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+              {{ field }}
+              {% for error in field.errors %}<p class="field-error-tooltip" role="alert">{{ error }}</p>{% endfor %}
+              {% if field.help_text %}<p class="mt-1 text-[11px] text-fg-muted">{{ field.help_text }}</p>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <p class="mt-3 text-xs text-fg-muted">Biaya baglog yang dikonversi memakai HPP baglog lot saat panen. Tarif overhead fruiting memakai tarif final terakhir yang tersedia; selisih saat tutup bulan dicatat sebagai penyesuaian terpisah.</p>
+    </div>
+    <div class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-primary">Simpan panen</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}

@@ -70,7 +70,9 @@ def sales_month_metrics(tenant, month_start):
     cogs = sum((invoice_totals(invoice)["cogs"] for invoice in invoices), ZERO)
     late_posted = sum(
         BaglogLateCost.objects.filter(
-            tenant=tenant, overhead_period__period=month_start,
+            tenant=tenant,
+            overhead_period__period=month_start,
+            overhead_period__scope=ProductionOverheadPeriod.Scope.BAGLOG,
         ).values_list("amount", flat=True),
         ZERO,
     )

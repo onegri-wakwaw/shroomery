@@ -40,6 +40,7 @@ urlpatterns = [
     path("production/baglog/inoculation/", production_views.inoculation_home, name="inoculation-home"),
     path("production/overhead/", production_views.production_overhead, name="production-overhead"),
     path("production/overhead/close/", production_views.production_overhead_close, name="production-overhead-close"),
+    path("production/baglog/harvest/", production_views.harvest_home, name="harvest-home"),
     path("production/baglog/stock/", baglog_views.baglog_stock, name="baglog-stock"),
     path("production/baglog/incubation/", baglog_views.baglog_stock, name="baglog-incubation"),
     path("production/baglog/kumbung/", baglog_views.baglog_stock, name="baglog-kumbung"),

@@ -815,6 +815,7 @@ class BaglogLogging(models.Model):
         closed = ProductionOverheadPeriod.objects.filter(
             tenant_id=self.tenant_id,
             period=self.process_date.replace(day=1),
+            scope=ProductionOverheadPeriod.Scope.BAGLOG,
             status=ProductionOverheadPeriod.Status.FINAL,
         ).exists()
         if closed:
@@ -2010,18 +2011,25 @@ class MaterialPurchasePayment(models.Model):
 
 
 class ProductionOverheadPeriod(models.Model):
-    """Wadah biaya overhead produksi untuk satu bulan.
+    """Wadah biaya overhead untuk satu bulan dan satu pool (scope).
 
     Periode dibuat otomatis saat item pertama disimpan. Status ``final``
     disiapkan untuk alur tutup bulan; selama masih ``draft`` item boleh diubah.
+    Satu bulan dapat punya periode pool baglog (tarif per baglog, dialokasikan
+    ke Logging) dan pool fruiting (tarif per kg panen, true-up ke Harvest).
     """
 
     class Status(models.TextChoices):
         DRAFT = "draft", "Draf"
         FINAL = "final", "Final"
 
+    class Scope(models.TextChoices):
+        BAGLOG = "baglog", "Pool baglog"
+        FRUITING = "fruiting", "Pool fruiting"
+
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="production_overhead_periods")
     period = models.DateField(help_text="Selalu tanggal 1 bulan terkait.")
+    scope = models.CharField(max_length=12, choices=Scope.choices, default=Scope.BAGLOG)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
     baglog_count = models.PositiveIntegerField(default=0)
     total_cost = models.DecimalField(max_digits=19, decimal_places=4, default=0)
@@ -2029,6 +2037,9 @@ class ProductionOverheadPeriod(models.Model):
     provisional_rate_per_baglog = models.DecimalField(max_digits=27, decimal_places=8, default=0)
     provisional_total = models.DecimalField(max_digits=19, decimal_places=4, default=0)
     true_up_total = models.DecimalField(max_digits=19, decimal_places=4, default=0)
+    # Khusus pool fruiting: tarif per kg panen bulan itu dan total kg panen.
+    rate_per_kg = models.DecimalField(max_digits=27, decimal_places=8, null=True, blank=True)
+    harvest_kg_total = models.DecimalField(max_digits=15, decimal_places=4, null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="production_overhead_periods_created")
     finalized_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="production_overhead_periods_finalized")
     finalized_at = models.DateTimeField(null=True, blank=True)
@@ -2037,11 +2048,11 @@ class ProductionOverheadPeriod(models.Model):
 
     class Meta:
         ordering = ["-period"]
-        constraints = [models.UniqueConstraint(fields=["tenant", "period"], name="uniq_tenant_overhead_period")]
+        constraints = [models.UniqueConstraint(fields=["tenant", "period", "scope"], name="uniq_tenant_overhead_period_scope")]
         indexes = [models.Index(fields=["tenant", "status", "period"])]
 
     def __str__(self):
-        return f"Overhead {self.period:%m/%Y} — {self.get_status_display()}"
+        return f"Overhead {self.get_scope_display()} {self.period:%m/%Y} — {self.get_status_display()}"
 
     def save(self, *args, **kwargs):
         if self.period and self.period.day != 1:
@@ -2067,6 +2078,7 @@ class ProductionOverheadItem(models.Model):
         DEPRECIATION = "depreciation", "Penyusutan"
         LABOR = "labor", "Tenaga kerja produksi"
         ADMIN = "admin", "Administrasi"
+        FRUITING_MATERIAL = "fruiting_material", "Bahan fruiting"
         OTHER = "other", "Lain-lain"
 
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="production_overhead_items")
@@ -2142,6 +2154,112 @@ class ProductionOverheadAllocation(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Alokasi overhead tidak dapat dihapus.")
+
+
+class Harvest(models.Model):
+    """Panen jamur segar dari rak kumbung untuk satu lot; immutable.
+
+    ``baglogs_retired`` adalah baglog yang diafkir (dikeluarkan dari rak) pada
+    panen ini; nilai bukunya keluar dari persediaan baglog dan menjadi biaya
+    panen yang dikonversi (opsi A pada DESAIN-PENJUALAN-JAMUR-SEGAR §4.1). Tarif
+    overhead fruiting per kg dibekukan saat panen (provisional dari periode
+    final terakhir); perubahan pool setelah final dicatat sebagai
+    ``HarvestCostAdjustment`` tanpa mengubah snapshot ini.
+    """
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="harvests")
+    allocation = models.ForeignKey(InoculationAllocation, on_delete=models.PROTECT, related_name="harvests")
+    rack = models.ForeignKey(BaglogRack, on_delete=models.PROTECT, related_name="harvests")
+    harvest_date = models.DateField(default=timezone.localdate)
+    quantity_kg = models.DecimalField(max_digits=15, decimal_places=4, validators=[MinValueValidator(Decimal("0.0001"))])
+    baglogs_retired = models.PositiveIntegerField(default=0)
+    baglog_cost_converted = models.DecimalField(max_digits=19, decimal_places=4, default=0)
+    oh_per_kg = models.DecimalField(max_digits=27, decimal_places=8, default=0)
+    oh_source_period = models.ForeignKey(
+        ProductionOverheadPeriod, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="harvests",
+    )
+    harvest_cost_total = models.DecimalField(max_digits=19, decimal_places=4, default=0)
+    cost_per_kg = models.DecimalField(max_digits=27, decimal_places=8, default=0)
+    price_per_kg = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    note = models.CharField(max_length=240, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="harvests_created")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-harvest_date", "-id"]
+        indexes = [
+            models.Index(fields=["tenant", "harvest_date"]),
+            models.Index(fields=["allocation", "harvest_date"]),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(quantity_kg__gt=0), name="harvest_quantity_positive"),
+            models.CheckConstraint(condition=models.Q(baglog_cost_converted__gte=0), name="harvest_baglog_cost_nonnegative"),
+            models.CheckConstraint(condition=models.Q(oh_per_kg__gte=0), name="harvest_oh_rate_nonnegative"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Panen yang sudah disimpan tidak dapat diedit.")
+        if self.allocation.run.tenant_id != self.tenant_id or self.rack.tenant_id != self.tenant_id:
+            raise ValueError("Lot dan rak harus berasal dari tenant yang sama.")
+        if self.rack.location_id is None or self.rack.location.kind != BaglogLocation.Kind.KUMBUNG:
+            raise ValueError("Panen hanya boleh dicatat dari rak Kumbung.")
+        expected_fruiting = (
+            Decimal(self.quantity_kg) * Decimal(self.oh_per_kg)
+        ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        expected_total = (
+            Decimal(self.baglog_cost_converted) + expected_fruiting
+        ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        if Decimal(self.harvest_cost_total) != expected_total:
+            raise ValueError("Total biaya panen harus sama dengan biaya baglog + kg × tarif fruiting.")
+        expected_per_kg = (Decimal(self.harvest_cost_total) / Decimal(self.quantity_kg)).quantize(
+            Decimal("0.00000001"), rounding=ROUND_HALF_UP,
+        )
+        if Decimal(self.cost_per_kg) != expected_per_kg:
+            raise ValueError("Biaya per kg harus sesuai total biaya panen dibagi kg.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Panen tidak dapat dihapus; koreksi belum tersedia.")
+
+
+class HarvestCostAdjustment(models.Model):
+    """True-up tarif overhead fruiting untuk satu panen; tidak mengubah snapshot."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="harvest_cost_adjustments")
+    period = models.ForeignKey(
+        ProductionOverheadPeriod, on_delete=models.PROTECT,
+        related_name="harvest_cost_adjustments",
+    )
+    harvest = models.ForeignKey(Harvest, on_delete=models.PROTECT, related_name="cost_adjustments")
+    amount = models.DecimalField(max_digits=19, decimal_places=4, help_text="Delta biaya fruiting panen; boleh negatif.")
+    rate_before = models.DecimalField(max_digits=27, decimal_places=8)
+    rate_after = models.DecimalField(max_digits=27, decimal_places=8)
+    note = models.CharField(max_length=240, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="harvest_cost_adjustments_created")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["tenant", "period"])]
+        constraints = [
+            models.CheckConstraint(condition=~models.Q(amount=0), name="harvest_cost_adjustment_nonzero"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Penyesuaian biaya panen tidak dapat diedit.")
+        if self.period.tenant_id != self.tenant_id or self.harvest.tenant_id != self.tenant_id:
+            raise ValueError("Periode dan panen harus berasal dari tenant yang sama.")
+        if self.period.scope != ProductionOverheadPeriod.Scope.FRUITING:
+            raise ValueError("Penyesuaian biaya panen hanya untuk periode pool fruiting.")
+        if self.period.status != ProductionOverheadPeriod.Status.FINAL:
+            raise ValueError("Penyesuaian hanya dibuat saat tutup bulan fruiting final.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Penyesuaian biaya panen tidak dapat dihapus.")
 
 
 class MachineUsage(models.Model):

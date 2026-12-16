@@ -7,8 +7,8 @@ aturan dan keputusan di [CATATAN-INDUK.md](CATATAN-INDUK.md).
 
 ```bash
 docker compose up -d db # PostgreSQL lokal, tunggu healthy
-python -m pytest                                # 20 tes core, < 1 detik
-DJANGO_FAST_HASHER=1 python manage.py test # 405 tes
+python -m pytest                                # 30 tes core, < 1 detik
+DJANGO_FAST_HASHER=1 python manage.py test # 427 tes
 ```
 
 `DJANGO_FAST_HASHER=1` hanya mempercepat hash kata sandi saat tes. Tanpa env
@@ -91,6 +91,30 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
   (radial-gradient/grid-cols/minmax) semuanya tergenerate; dua guard base
   ditambahkan karena preflight v4 berbeda (kursor pointer tombol + warna
   border default `--line`). Suite Django penuh **407 tes lulus**.
+- **Modul Jamur Segar PR-1 — panen + pool fruiting**: `ProductionOverheadPeriod`
+  kini punya `scope` (`baglog`/`fruiting`) sehingga satu bulan dapat punya dua
+  pool; pool fruiting memakai tarif per kg (35.000 ÷ 50 kg = 700/kg) dan
+ menutup bulan mengunci tarif final serta mencatat selisih terhadap tarif
+  provisional sebagai `HarvestCostAdjustment` bertanda (snapshot `oh_per_kg`
+  panen tidak ditimpa). Model `Harvest` immutable mencatat kg panen, jumlah
+  baglog diafkir, konversi biaya baglog (`baglogs_retired × cost_per_baglog`
+  snapshot alokasi), tarif fruiting, total biaya, dan HPP/kg; satu
+  `transaction.atomic` mengurangi saldo rak (`BaglogRackStockMovement`
+  negatif) dan memposting jurnal kapitalisasi `Dr 1330 / Cr 1320 + Cr 1340`
+  dengan `source_key=mushroom_harvest:{id}` (idempoten, owner posted, peran
+  lain draft). Halaman `/production/baglog/harvest/` memakai kerangka tiga baris
+  (metrik, aksi/filter, tabel) dan modal 900 px; halaman overhead mendapat
+  tab "Pool baglog"/"Pool fruiting" dan pratinjau tutup bulan per pool.
+  Finance: akun 1330 di-rename "Persediaan Jamur Segar", mapping baru
+  `MUSHROOM_INVENTORY`/`SALES_REVENUE_MUSHROOM`/`COGS_MUSHROOM` di-backfill
+  untuk tenant lama (migrasi `finance/0007`), migrasi `tenancy/0058`.
+  Katalog fitur: modul "Jamur Segar" (`mushroom-sales`) dengan anak "Panen"
+  (`mushroom-harvest`) pada BASIC + PRO; menu tetap dari tabel `Feature` +
+  `route_map` tanpa menu hardcoded. 20 tes baru (angka hitung tangan, jurnal,
+  guard, idempotensi, lintas tenant, tutup bulan fruiting). Suite Django penuh
+  **427 tes lulus** di SQLite; 30 tes core lulus; `makemigrations --check`
+  bersih dan drift build CSS bersih. Batas cakupan: penjualan jamur segar,
+  write-off, `MushroomLateCost`, dan jurnal true-up fruiting belum ada.
 
 ## Hasil verifikasi 2026-12-08
 
@@ -151,7 +175,7 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 | M1–M2 alur lot & layar produksi | selesai |
 | M3 bahan/resep/overhead | selesai, divalidasi dogfooding |
 | M4 bibit F0/F1/F2 | backend + UI selesai |
-| M5 panen/penjualan/laporan | sebagian; laporan HPP per lot (HTML/PDF/Excel), input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, snapshot HPP penjualan baglog, dan late cost selesai; panen jamur segar belum |
+| M5 panen/penjualan/laporan | sebagian; laporan HPP per lot (HTML/PDF/Excel), input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, snapshot HPP penjualan baglog, dan late cost selesai; panen jamur segar (pool fruiting, model `Harvest`, jurnal kapitalisasi, halaman panen) selesai; penjualan jamur segar belum |
 | M5b portal & pesanan | sebagian |
 | M6 siap pilot | sebagian; throttle login/API, verifikasi email, reset kata sandi, kebijakan admin, dan sesi idle selesai; backup dan monitoring belum |
 | M7 aplikasi Android native & QR | belum; API baru sebagian |
@@ -196,14 +220,17 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 
 ## Langkah terdekat
 
-1. Keuangan lanjutan: jurnal late cost penjualan, lalu dokumen sumber
-   overhead dan upah, register aset, dan penyusutan.
-2. Fase 3: penilaian persediaan/WIP dan pipeline panen jamur segar. Alur
-   pembelian sudah selesai sampai pelunasan utang.
-3. Fase 4: tes konkurensi, backup, dan monitoring.
-4. Fase 5: kepegawaian, absensi BYOD, dan payroll; uji protokol mesin lebih
+1. Modul Jamur Segar: PR-2 (daftar harga, tagihan + pembayaran + write-off +
+   `MushroomLateCost` + halaman penjualan) lalu PR-3 (rekap bulanan, polish
+   navigasi).
+2. Keuangan lanjutan: jurnal late cost penjualan dan jurnal true-up
+   fruiting, lalu dokumen sumber upah, register aset, dan penyusutan.
+3. Fase 3: penilaian persediaan/WIP kumbung. Alur pembelian sudah selesai
+   sampai pelunasan utang.
+4. Fase 4: tes konkurensi, backup, dan monitoring.
+5. Fase 5: kepegawaian, absensi BYOD, dan payroll; uji protokol mesin lebih
    awal agar lead time tidak menahan fase ini.
-5. Fase 8: lengkapi REST API untuk aplikasi Android native (Kotlin).
+6. Fase 8: lengkapi REST API untuk aplikasi Android native (Kotlin).
 
 ## Riwayat singkat
 

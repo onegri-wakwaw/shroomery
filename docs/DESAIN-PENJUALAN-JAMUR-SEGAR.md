@@ -150,10 +150,11 @@ Perluasan modul overhead yang ada (DRY — aturan keras #9), bukan model baru:
 4. Tutup bulan fruiting (memakai mekanisme periode draft/final yang ada):
    - `tarif fruiting per kg = total pool fruiting bulan itu / total kg panen
      bulan itu` (§8.2 [KEPUTUSAN]);
-   - panen bulan itu receiving snapshot tarif; jika pool berubah setelah
-     final, terbitkan **baris late cost subledger** bertanda per panen
-     (pola `BaglogLateCost` → `MushroomLateCost`), jurnal GL mengikuti
-     keputusan late cost terpisah (di luar cakupan).
+   - panen bulan itu menerima snapshot tarif; saat tarif final diketahui,
+     selisih terhadap snapshot dicatat sebagai **baris true-up subledger**
+     bertanda per panen (`HarvestCostAdjustment`, pola `BaglogLateCost`),
+     snapshot `oh_per_kg` panen tidak ditimpa; jurnal GL untuk true-up
+     mengikuti keputusan late cost terpisah (di luar cakupan).
 5. Bulan tanpa panen: pool fruiting tetap dicatat; tarif tidak dihitung
    (pembagi nol) — item tetap siap untuk true-up bulan berikutnya [SARAN,
    konsisten §11.7].
@@ -256,7 +257,9 @@ referensi, catatan; immutable).
 
 ### 5.5 `MushroomLateCost` — cermin `BaglogLateCost` (per baris tagihan,
 jumlah bertanda non-nol, `unit_cost_before/after`, periode overhead fruiting;
-immutable). Dipakai true-up tarif fruiting (§4.2). **Fase PR2.**
+immutable). Dipakai true-up tarif fruiting pada baris tagihan yang terbit
+sebelum tarif final (§4.2). **Fase PR2.** True-up pada level panen sendiri
+sudah ditangani `HarvestCostAdjustment` (PR-1).
 
 ### 5.6 Write-off
 
@@ -278,9 +281,13 @@ akhir siklus tanpa panen) + jurnal §6.
   "Persediaan Jamur Segar" + backfill nama untuk tenant lama (rename tidak
   mengubah kode/saldo; aman). Rekomendasi: ya, karena 1330 sekarang
   specifically persediaan jamur.
-- Fitur: `("mushroom-sales", "Penjualan Jamur Segar", False, False, 41,
-  "sales")` di `seed_catalog` (anak dari `sales`); [TERBUKA] Q6 paket —
-  rekomendasi BASIC + PRO (Premium otomatis semua).
+- Fitur katalog (`seed_catalog`): `("mushroom-sales", "Jamur Segar", False,
+  False, 41, None)` dan `("mushroom-harvest", "Panen", False, False, 42,
+  "mushroom-sales")`; paket BASIC + PRO (Premium otomatis semua). Catatan
+  implementasi: sidebar hanya mendukung dua tingkat (fitur induk + anak),
+  sehingga `mushroom-sales` menjadi modul induk "Jamur Segar" dan
+  `mushroom-harvest` anaknya — bukan anak dari `sales`. Menu tetap dibangun
+  dari tabel `Feature` + `route_map`, tanpa menu hardcoded.
 
 ## 6. Posting dan akun (GL opsi M1 — [KEPUTUSAN] Q3)
 
@@ -321,8 +328,9 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
 
 ## 7. UI dan navigasi (patuh ATURAN-UI-GLOBAL)
 
-- **Menu**: di bawah "Penjualan" — dua item: **Panen Jamur Segar** dan
-  **Penjualan Jamur Segar** (fitur `mushroom-sales` gating keduanya).
+- **Menu**: grup "Jamur Segar" (fitur `mushroom-sales`) berisi item **Panen**
+  (`mushroom-harvest`); item **Penjualan Jamur Segar** menyusul di PR-2 dengan
+  gating `mushroom-sales` yang sama.
 - **Halaman Panen** (kerangka tiga baris):
   1. Metrik: kg panen bulan ini, baglog diafkir, tarif fruiting per kg
      (snapshot bulan berjalan), rata-rata HPP/kg.

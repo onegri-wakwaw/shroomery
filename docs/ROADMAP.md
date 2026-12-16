@@ -53,8 +53,12 @@ dibatasi; perubahan status tenant tercatat.
 - [x] COGS penjualan baglog: snapshot HPP saat tagihan, late cost bertanda
   saat tutup overhead, metrik margin di halaman penjualan, serta jurnal
   piutang/pendapatan/HPP dan pembayaran.
-- [ ] Jurnal late cost, penilaian persediaan/WIP kumbung, dan pipeline panen
-  jamur segar.
+- [x] Pool overhead fruiting per bulan (tarif per kg panen) dan model `Harvest`
+  dengan konversi biaya baglog saat afkir, ledger rak, jurnal kapitalisasi
+  1330/1320/1340, serta true-up bertanda saat tutup bulan fruiting.
+- [ ] Jurnal late cost dan penilaian persediaan/WIP kumbung.
+- [ ] Penjualan jamur segar: daftar harga, tagihan + pembayaran, write-off,
+  `MushroomLateCost`, dan halaman penjualan (PR-2/PR-3 modul Jamur Segar).
 
 **Kriteria keluar:** pemilik bisa menutup satu bulan dan mencetak HPP tanpa
 hitung manual; tes memakai angka hitung tangan.

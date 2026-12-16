@@ -234,6 +234,7 @@ class JournalEntry(models.Model):
         PURCHASE_PAYMENT = "purchase_payment", "Pembayaran pembelian"
         MATERIAL_USAGE = "material_usage", "Pemakaian bahan"
         WIP_TRANSFER = "wip_transfer", "Transfer baglog siap jual"
+        HARVEST = "harvest", "Panen jamur segar"
         EXPENSE = "expense", "Beban"
         PAYROLL = "payroll", "Upah"
         DEPRECIATION = "depreciation", "Penyusutan"
@@ -377,8 +378,11 @@ MAPPING_RULES = {
     "FINISHED_BAGLOG": ({"asset"}, {"current_asset"}),
     "WIP_KUMBUNG": ({"asset"}, {"current_asset"}),
     "OVERHEAD_CONTROL": ({"asset"}, {"current_asset"}),
+    "MUSHROOM_INVENTORY": ({"asset"}, {"current_asset"}),
     "SALES_REVENUE_BAGLOG": ({"revenue"}, {"revenue"}),
     "COGS_BAGLOG": ({"cogs"}, {"cogs"}),
+    "SALES_REVENUE_MUSHROOM": ({"revenue"}, {"revenue"}),
+    "COGS_MUSHROOM": ({"cogs"}, {"cogs"}),
     "PAYROLL_EXPENSE": ({"expense"}, {"operating_expense"}),
     "PAYROLL_PAYABLE": ({"liability"}, {"current_liability"}),
     "DEPRECIATION_EXPENSE": ({"expense"}, {"operating_expense"}),
@@ -401,8 +405,11 @@ class AccountMapping(models.Model):
         FINISHED_BAGLOG = "FINISHED_BAGLOG", "Persediaan baglog siap jual"
         WIP_KUMBUNG = "WIP_KUMBUNG", "WIP kumbung"
         OVERHEAD_CONTROL = "OVERHEAD_CONTROL", "Kendali overhead produksi"
+        MUSHROOM_INVENTORY = "MUSHROOM_INVENTORY", "Persediaan jamur segar"
         SALES_REVENUE_BAGLOG = "SALES_REVENUE_BAGLOG", "Penjualan baglog"
         COGS_BAGLOG = "COGS_BAGLOG", "HPP baglog"
+        SALES_REVENUE_MUSHROOM = "SALES_REVENUE_MUSHROOM", "Penjualan jamur segar"
+        COGS_MUSHROOM = "COGS_MUSHROOM", "HPP jamur segar"
         PAYROLL_EXPENSE = "PAYROLL_EXPENSE", "Beban tenaga kerja produksi"
         PAYROLL_PAYABLE = "PAYROLL_PAYABLE", "Utang upah"
         DEPRECIATION_EXPENSE = "DEPRECIATION_EXPENSE", "Beban penyusutan"

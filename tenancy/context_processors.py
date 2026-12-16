@@ -19,6 +19,7 @@ def _get_nav_features(request, tenant):
         "inoculation": "inoculation-home",
         "production-overhead": "production-overhead",
         "hpp-report": "hpp-report",
+        "mushroom-harvest": "harvest-home",
         "finance": "finance-dashboard",
         "audit-trail": "audit-trail",
     }

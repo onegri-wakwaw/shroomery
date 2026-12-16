@@ -101,7 +101,9 @@ class HppReport:
 def _overhead_rate_data(tenant):
     """Tarif final per bulan dan bulan yang sudah ditutup, sekali per laporan."""
     rows = ProductionOverheadPeriod.objects.filter(
-        tenant=tenant, status=ProductionOverheadPeriod.Status.FINAL,
+        tenant=tenant,
+        scope=ProductionOverheadPeriod.Scope.BAGLOG,
+        status=ProductionOverheadPeriod.Status.FINAL,
     ).values_list("period", "rate_per_baglog")
     rates = {}
     final_months = set()
