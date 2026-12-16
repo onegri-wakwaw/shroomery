@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.urls import reverse
 
-from finance.models import Account, AccountMapping, JournalEntry, OpeningBalanceBatch
+from finance.models import Account, AccountMapping, FinanceAuditLog, JournalEntry, OpeningBalanceBatch
 from finance.services import COA_TEMPLATE, create_journal, create_opening_batch, initialize_tenant
 from finance.tests.test_foundation import FinanceFoundationTestCase
 from tenancy.models import Membership, Plan, Subscription, Tenant
@@ -153,6 +153,18 @@ class FinanceUiTests(FinanceFoundationTestCase):
         self.client.force_login(self.admin)
         response = self.client.get(reverse("finance-account-edit", args=[self.cash.pk]))
         self.assertEqual(response.status_code, 403)
+
+    def test_account_edit_writes_audit_log(self):
+        response = self.client.post(reverse("finance-account-edit", args=[self.cash.pk]), {
+            "name": "Kas Utama", "report_group": "current_asset", "is_active": "on",
+        })
+        self.assertEqual(response.status_code, 302)
+        log = FinanceAuditLog.objects.filter(
+            tenant=self.tenant, object_type="Account", action=FinanceAuditLog.Action.UPDATE,
+        ).first()
+        self.assertIsNotNone(log)
+        self.assertEqual(log.before["name"], "Kas")
+        self.assertEqual(log.after["name"], "Kas Utama")
 
     def test_opening_balance_ui_flow(self):
         response = self.client.post(reverse("finance-opening-create"), {

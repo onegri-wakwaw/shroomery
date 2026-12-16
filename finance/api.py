@@ -17,6 +17,10 @@ def _money(value):
 def _is_owner(tenant, user):
     if not user or not user.is_authenticated:
         return False
+    # Konsisten dengan views._is_owner dan services.require_owner:
+    # superuser platform diperlakukan sebagai owner.
+    if user.is_superuser:
+        return True
     from tenancy.models import Membership
 
     return Membership.objects.filter(

@@ -272,6 +272,58 @@ class MachineTests(_TenantApplicationTestCase):
         self.assertEqual(machine.energy_consumption_per_hour, Decimal("2"))
         self.assertEqual(machine.steamer_capacity, 400)
 
+    def test_machine_edit_cannot_change_acquisition_data(self):
+        from ..models import EnergyType, EnergyTypeRate, ProductionMachineCategory
+
+        category = ProductionMachineCategory.objects.create(
+            tenant=self.tenant, name="Kategori Kunci", process_function=ProductionMachineCategory.ProcessFunction.MIXING,
+        )
+        energy = EnergyType.objects.create(
+            tenant=self.tenant, code="listrik-kunci", name="Listrik kunci", unit="kWh",
+            price_label="Rp/kWh", cost_method=EnergyType.CostMethod.TARIFF,
+        )
+        EnergyTypeRate.objects.create(
+            tenant=self.tenant, energy_type=energy, rate_per_unit=Decimal("1500"),
+            effective_from=timezone.localdate(),
+        )
+        self.client.force_login(self.owner)
+        created = self.client.post("/settings/machines/", {
+            "action": "save_machine", "name": "Mixer Kunci", "category": "",
+            "category_config": category.pk, "energy_mode": ProductionMachine.EnergyMode.TARIFF,
+            "energy_type_config": energy.pk, "energy_consumption_per_hour": "1",
+            "throughput_baglogs_per_hour": "500", "steamer_capacity": "",
+            "acquisition_date": timezone.localdate().isoformat(),
+            "payment_type": "cash", "acquisition_cost": "10.000.000",
+            "useful_life_months": "96", "residual_value": "1.000.000",
+        })
+        self.assertEqual(created.status_code, 302)
+        machine = ProductionMachine.objects.get(tenant=self.tenant, name="Mixer Kunci")
+        acquisition_snapshot = (
+            machine.acquisition_date, machine.acquisition_cost, machine.payment_type,
+            machine.useful_life_months, machine.residual_value,
+        )
+
+        # Field perolehan disabled pada mode konfigurasi; nilai submitted
+        # harus diabaikan agar jurnal perolehan tidak pernah menyimpang.
+        edited = self.client.post("/settings/machines/", {
+            "action": "save_machine", "machine_id": machine.pk,
+            "category_config": category.pk, "energy_mode": ProductionMachine.EnergyMode.TARIFF,
+            "energy_type_config": energy.pk, "energy_consumption_per_hour": "2",
+            "throughput_baglogs_per_hour": "450", "steamer_capacity": "",
+            "acquisition_date": "2020-01-01", "payment_type": "credit",
+            "acquisition_cost": "99.000.000", "useful_life_months": "12", "residual_value": "0",
+        })
+        self.assertEqual(edited.status_code, 302)
+        machine.refresh_from_db()
+        self.assertEqual(
+            (
+                machine.acquisition_date, machine.acquisition_cost, machine.payment_type,
+                machine.useful_life_months, machine.residual_value,
+            ),
+            acquisition_snapshot,
+        )
+        self.assertEqual(machine.throughput_baglogs_per_hour, Decimal("450"))
+
     def test_machine_master_forms_reject_cross_tenant_energy_material_and_operator_writes(self):
         from ..forms.production.machines import EnergyTypeForm
         from ..models import EnergyType

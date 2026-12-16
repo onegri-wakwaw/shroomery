@@ -46,7 +46,22 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
   tidak bisa diperbaiki). Suite Django penuh **391 tes lulus** di SQLite
   (`DJANGO_FAST_HASHER=1`, 2 skip); `makemigrations --check --dry-run`
   bersih. Regresi tes saldo awal tanpa finance setup (merah sejak perubahan
-  sebelum 2026-12-16) ikut selesai.
+  sebelum 2026-12-16) ikut selesai. PR #1.
+- Perbaikan cepat hasil audit (PR #2): Tailwind memindai `finance/templates`
+  (kelas finance sebelumnya tidak ter-build; `app.css` rebuild,
+  `STATIC_VERSION` 20261216); `DJANGO_FAST_HASHER` ditolak saat `DEBUG=0`;
+  `DB_PASSWORD` wajib saat produksi; `tenant_export` hanya superuser + audit
+  log; Sterilisasi mengunci Tenant sebelum mesin (pola alur tulis lain);
+  guard division-by-zero `estimated_baglog_count` + quantize biaya per baglog
+  di view Logging; `|safe` pada `help_text` dihapus; `File Teks.txt` untrack.
+- Penguatan buku besar (PR #3): balapan `source_key` di `create_journal`
+  diselesaikan lewat savepoint + rekonsiliasi idempoten (bukan
+  `IntegrityError` mentah); `require_owner`/`_is_owner` konsisten menerima
+  superuser platform; `set_mapping` mengunci baris tenant agar perubahan
+  mapping bersamaan tidak tumpang tindih; perubahan COA dicatat ke
+  `FinanceAuditLog`; invariant "data perolehan mesin tidak dapat diubah
+  lewat edit" dikunci tes regresi. Suite Django penuh **395 tes lulus** di
+  SQLite; CI PostgreSQL PR #1 dan #2 hijau.
 
 ## Hasil verifikasi 2026-12-08
 
