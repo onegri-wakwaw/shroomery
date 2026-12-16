@@ -1,4 +1,11 @@
 # Pembaruan dependensi mingguan untuk Python, npm, dan aksi GitHub.
+#
+# Catatan pip updater: requirements.lock.txt ikut disunting secara naive
+# (tanpa resolve ulang), sehingga bisa bentrok dengan pin ketat dependensi
+# atasnya (mis. celery mem-pin python-dateutil). Jika PR dependabot pip
+# gagal di langkah "Dependensi Python" atau "Cek lockfile dependensi",
+# jalankan ulang pip-compile dengan perintah yang tercatat di header
+# lockfile, lalu push hasilnya ke branch PR tersebut.
 version: 2
 updates:
   - package-ecosystem: "pip"
