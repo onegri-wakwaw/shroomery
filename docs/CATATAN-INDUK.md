@@ -489,8 +489,24 @@ jenis (agregat lot) dengan form pembelian di modal 900 px: alokasi lot **FIFO**
 (panen terlama lebih dulu), snapshot harga (harga khusus pelanggan bila ada)
 dan HPP lot, tagihan terbit sebagai `source=portal`, dan jurnal **draft**
 karena pelakunya bukan owner tenant (owner mem-posting di halaman Keuangan).
-Tagihan portal sudah turunkan stok saat terbit (tanpa reservasi) dan belum
-bisa dibayar dari sisi pelanggan — unggah bukti transfer + COD adalah PR-3.
+Tagihan portal sudah turunkan stok saat terbit (tanpa reservasi).
+
+Implementasi **PR-3** (2026-12-17): model `MushroomPaymentProof` (tenant, tagihan,
+berkas, nominal, pengunggah, status `pending` → `verified`/`rejected`, pemeriksa,
+catatan) dengan migrasi `tenancy/0062`. Pelanggan mengunggah bukti transfer
+(jpg/jpeg/png/pdf, maksimal 5 MB) dari halaman tagihan `/portal/tagihan/<id>/`
+lewat modal 900 px; bukti **tidak pernah** membukukan kas. Tenant memverifikasi
+bukti di tab **Bukti transfer** pada `/portal-pelanggan/` — verifikasi mencatat
+`MushroomPayment` + jurnal kas (`Dr 1100 / Cr 1200`), penolakan tidak
+membukukan apa pun dan pelanggan boleh mengunggah ulang. COD dicatat tenant saat
+penyerahan lewat modal **Catat pembayaran** (tanpa berkas). Berkas bukti tidak
+boleh dihapus atau diubah nominalnya, dan status hanya maju satu kali. Halaman
+`/portal/riwayat/` menampilkan histori tagihan, pembayaran, dan bukti transfer
+milik pelanggan sendiri saja. Media disimpan di `MEDIA_ROOT` (`media/`) dan
+**tidak** dipetakan ke URL publik: berkas bukti hanya dibaca lewat view
+terlindungi `/portal/bukti/<id>/` (pemilik tagihan) dan
+`/portal-pelanggan/bukti/<id>/` (staf tenant yang sama); object storage
+produksi belum diputuskan.
 
 ## 9. Admin platform dan URL nyata
 
@@ -519,6 +535,8 @@ bisa dibayar dari sisi pelanggan — unggah bukti transfer + COD adalah PR-3.
 | Portal Pelanggan (beranda) | `/portal/beranda/`, `/portal/tenant/pilih/` | pelanggan portal |
 | Portal Pelanggan (stok & pembelian) | `/portal/stok/` | pelanggan portal + akses approved |
 | Portal Pelanggan (tagihan) | `/portal/tagihan/`, `/portal/tagihan/<id>/` | pemilik tagihan |
+| Portal Pelanggan (riwayat) | `/portal/riwayat/` | pelanggan portal + akses approved |
+| Portal Pelanggan (berkas bukti) | `/portal/bukti/<id>/` | pemilik tagihan + akses approved |
 | Portal Pelanggan (notifikasi) | `/portal/notifikasi/` | pelanggan portal + akses approved |
 | Keluar portal | `/portal/logout/` (POST) | pelanggan portal |
 | Kelola Portal Pelanggan | `/portal-pelanggan/` | owner/admin/manager, fitur `portal-customer` |

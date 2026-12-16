@@ -8,13 +8,43 @@ aturan dan keputusan di [CATATAN-INDUK.md](CATATAN-INDUK.md).
 ```bash
 docker compose up -d db # PostgreSQL lokal, tunggu healthy
 python -m pytest                                # 30 tes core, < 1 detik
-DJANGO_FAST_HASHER=1 python manage.py test # 547 tes
+DJANGO_FAST_HASHER=1 python manage.py test # 579 tes
 ```
 
 `DJANGO_FAST_HASHER=1` hanya mempercepat hash kata sandi saat tes. Tanpa env
 itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 
 ## Hasil verifikasi 2026-12-17
+
+- **Portal Pelanggan PR-3 — bukti transfer + COD + histori transaksi**: model
+  baru `MushroomPaymentProof` (tenant, tagihan, berkas, nominal, pengunggah,
+  status `pending` → `verified`/`rejected`, pemeriksa, catatan) dengan migrasi
+  `tenancy/0062`. Pelanggan mengunggah bukti transfer (jpg/jpeg/png/pdf, maksimal
+  5 MB, maksimal satu bukti menunggu per tagihan, nominal tidak boleh melebihi
+  sisa tagihan) dari halaman tagihan `/portal/tagihan/<id>/` lewat modal 900 px;
+  bukti **tidak pernah** membukukan kas. Tenant memverifikasi atau menolak bukti
+  di tab **Bukti transfer** pada `/portal-pelanggan/` — verifikasi mencatat
+  `MushroomPayment` + jurnal kas (`Dr 1100 300.000 / Cr 1200 300.000`), penolakan
+  tidak membukukan apa pun dan pelanggan boleh mengunggah ulang; status hanya
+  maju satu kali, berkas/nominal/tagihan tidak dapat diubah, dan berkas tidak
+  boleh dihapus. COD dicatat tenant saatandover pada tab **Tagihan portal**
+  (modal "Catat pembayaran") tanpa berkas. Halaman baru `/portal/riwayat/`
+  menampilkan histori tagihan, pembayaran, dan bukti transfer milik pelanggan
+  sendiri saja; topbar portal memakai tautan **Riwayat**. Notifikasi baru:
+  `payment_recorded`, `proof_verified`, `proof_rejected` (isi hanya jenis
+  jamur/kg/status — tanpa HPP, lot, reject, atau overhead). Media disimpan di
+  `MEDIA_ROOT` (`media/`, masuk `.gitignore`) dan **tidak** dipetakan ke URL
+  publik: berkas bukti hanya dibaca lewat view terlindungi
+  `/portal/bukti/<id>/` (pemilik tagihan) dan `/portal-pelanggan/bukti/<id>/`
+  (staf tenant yang sama); object storage produksi belum diputuskan. Angka hitung
+  tangan: beli 12 kg → tagihan 300.000 → bukti 300.000 → verifikasi → kas masuk
+  300.000 dan tagihan lunas; COD 5 kg → 125.000. 32 tes baru (unggah
+  valid/format/ukuran/nominal/duplikat, pemilik tagihan, verifikasi + jurnal +
+  notifikasi, tolak, proses dua kali, COD, histori milik sendiri, akses berkas
+  bukti, isolasi lintas tenant dan antar-pelanggan). Suite Django penuh
+  **579 tes lulus** (547 → +32 tes PR-3) di PostgreSQL lokal; 30 tes core
+  lulus; `makemigrations --check` bersih; build CSS deterministik; `node
+  --check` dan `git diff --check` bersih.
 
 - **Portal Pelanggan PR-2 — notifikasi panen + stok per jenis + pembelian FIFO**:
   model baru `PortalNotification` (tenant, customer, jenis notifikasi, judul, isi,
@@ -292,7 +322,7 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 | M3 bahan/resep/overhead | selesai, divalidasi dogfooding |
 | M4 bibit F0/F1/F2 | backend + UI selesai |
 | M5 panen/penjualan/laporan | sebagian; laporan HPP per lot (HTML/PDF/Excel), input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, snapshot HPP penjualan baglog, dan late cost selesai; panen jamur segar (pool fruiting, model `Harvest`, jurnal kapitalisasi, halaman panen) selesai; penjualan jamur segar (daftar harga, tagihan + pembayaran + write-off + `MushroomLateCost`, halaman penjualan) selesai; rekap bulanan Jamur Segar + polish navigasi selesai; jurnal late cost belum |
-| M5b portal & pesanan | sebagian; akun portal + persetujuan akses tenant (PR-1) dan notifikasi panen + stok per jenis + pembelian FIFO (PR-2) selesai; bukti transfer + COD + histori transaksi belum |
+| M5b portal & pesanan | sebagian; akun portal + persetujuan akses tenant (PR-1), notifikasi panen + stok per jenis + pembelian FIFO (PR-2), dan bukti transfer + COD + histori transaksi (PR-3) selesai; aplikasi Android, notifikasi email/WhatsApp, dan object storage media belum |
 | M6 siap pilot | sebagian; throttle login/API, verifikasi email, reset kata sandi, kebijakan admin, dan sesi idle selesai; backup dan monitoring belum |
 | M7 aplikasi Android native & QR | belum; API baru sebagian |
 | M5c kepegawaian, absensi, payroll | belum; desain & keputusan tercatat |
@@ -338,8 +368,10 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 
 1. Modul Jamur Segar selesai (PR-1 panen, PR-2 penjualan, PR-3 rekap
    bulanan + polish navigasi). Portal Pelanggan: PR-1 akun + persetujuan
-   tenant dan PR-2 notifikasi panen + stok + pembelian FIFO selesai; berikutnya
-   PR-3 bukti transfer + COD + histori transaksi.
+   tenant, PR-2 notifikasi panen + stok + pembelian FIFO, dan PR-3 bukti
+   transfer + COD + histori transaksi selesai. Berikutnya: tunggu permintaan
+   nyata (kriteria keluar Fase 6: 3–5 calon pengguna), lalu lengkapi REST API
+   untuk aplikasi Android (Fase 8) dan siapkan media object storage produksi.
 2. Keuangan lanjutan: jurnal late cost penjualan dan jurnal true-up
    fruiting, lalu dokumen sumber upah, register aset, dan penyusutan.
 3. Fase 3: penilaian persediaan/WIP kumbung. Alur pembelian sudah selesai

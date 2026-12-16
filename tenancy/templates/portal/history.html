@@ -1,0 +1,51 @@
+{% extends 'portal/base.html' %}
+{% load number_format %}
+{% block title %}Riwayat transaksi · Portal Pelanggan Miselium{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <p class="text-xs text-fg-subtle">{{ tenant.name }}</p>
+  <h1 class="mt-1 text-2xl font-bold tracking-tight">Riwayat transaksi</h1>
+  <p class="mt-1 text-sm text-fg-muted">Semua tagihan, pembayaran, dan bukti transfer Anda pada tenant ini.</p>
+</div>
+
+<section class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Nomor</th><th>Tanggal</th><th>Cara bayar</th><th class="text-right">Total</th><th class="text-right">Dibayar</th><th class="text-right">Sisa</th><th>Status</th><th class="text-right">Aksi</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td class="font-semibold">{{ row.invoice.invoice_number }}</td>
+          <td>{{ row.invoice.invoice_date|date:"d M Y" }}</td>
+          <td>{{ row.invoice.get_payment_method_display }}</td>
+          <td class="text-right">{{ row.invoice.total|rupiah }}</td>
+          <td class="text-right">{{ row.paid|rupiah }}</td>
+          <td class="text-right font-semibold">{{ row.balance|rupiah }}</td>
+          <td>
+            {% if row.balance <= 0 %}<span class="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700">Lunas</span>
+            {% elif row.payments %}<span class="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Sebagian</span>
+            {% else %}<span class="rounded-full bg-surface-muted px-2 py-1 text-[10px] font-semibold text-fg-muted">Belum dibayar</span>{% endif %}
+          </td>
+          <td class="text-right"><a class="font-semibold text-primary hover:underline" href="{% url 'portal-invoice-detail' row.invoice.pk %}">Lihat</a></td>
+        </tr>
+        {% for payment in row.payments %}
+        <tr class="text-xs text-fg-muted">
+          <td colspan="8" class="pl-6">Pembayaran {{ payment.payment_date|date:"d M Y" }} · {{ payment.reference|default:"Tanpa referensi" }} · {{ payment.amount|rupiah }}</td>
+        </tr>
+        {% endfor %}
+        {% for proof in row.proofs %}
+        <tr class="text-xs text-fg-muted">
+          <td colspan="8" class="pl-6">
+            Bukti transfer {{ proof.uploaded_at|date:"d M Y H:i" }} · {{ proof.amount|rupiah }} ·
+            {% if proof.status == 'verified' %}diverifikasi
+            {% elif proof.status == 'rejected' %}ditolak
+            {% else %}menunggu verifikasi{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      {% empty %}
+        <tr><td colspan="8" class="py-10 text-center text-fg-subtle">Belum ada transaksi di tenant ini.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

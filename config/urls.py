@@ -25,3 +25,8 @@ urlpatterns = [
     path("finance/", include("finance.urls")),
     path("", include("tenancy.urls")),
 ]
+
+# Catatan: MEDIA_ROOT tidak dilayani Django. Berkas bukti transfer portal
+# hanya dibaca lewat view terlindungi (`/portal/bukti/<id>/` dan
+# `/portal-pelanggan/bukti/<id>/`) supaya URL mentah tidak bisa dipakai
+# pelanggan lain. Produksi perlu reverse proxy atau object storage.

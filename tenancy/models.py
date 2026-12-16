@@ -30,6 +30,20 @@ def inoculation_lot_number(tenant_id, process_date, allocation_id):
     return f"BG{tenant_id}-{process_date:%d%m%y}-{allocation_id}"
 
 
+# Bukti transfer portal: berkas hanya boleh jpg/jpeg/png/pdf dengan ukuran
+# maksimal 5 MB. Nama berkas di-random agar nama asli pelanggan tidak bocor.
+PAYMENT_PROOF_EXTENSIONS = {"jpg", "jpeg", "png", "pdf"}
+PAYMENT_PROOF_MAX_BYTES = 5 * 1024 * 1024
+
+
+def payment_proof_upload_path(instance, filename):
+    """Tempat simpan bukti transfer: portal/<tenant>/<tagihan>/<uuid>.<ext>."""
+    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if extension not in PAYMENT_PROOF_EXTENSIONS:
+        extension = "bin"
+    return f"portal/{instance.tenant_id}/{instance.invoice_id}/{uuid.uuid4().hex}.{extension}"
+
+
 def next_rack_number(tenant_id, prefix, *, exclude_pk=None):
     """Cari urutan berikutnya untuk satu tenant/prefix dengan format tiga digit."""
     racks = BaglogRack.objects.filter(tenant_id=tenant_id, code__startswith=prefix)
@@ -2451,6 +2465,93 @@ class MushroomPayment(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Pembayaran jamur tidak dapat dihapus; koreksi pembayaran belum tersedia.")
+
+
+class MushroomPaymentProof(models.Model):
+    """Bukti transfer yang diunggah pelanggan portal untuk satu tagihan.
+
+    Berkas tidak boleh dihapus dan isinya tidak boleh diubah setelah diunggah.
+    Status hanya maju satu kali: ``pending`` → ``verified`` atau ``rejected``.
+    Bukti **tidak pernah** membukukan kas; kas hanya masuk lewat
+    ``MushroomPayment`` saat tenant memverifikasi bukti.
+
+    Field ``note`` dipakai dua kali: saat menunggu berisi catatan pelanggan
+    (mis. tanggal transfer); setelah diproses berisi catatan pemeriksaan
+    tenant (alasan ditolak atau konfirmasi penerimaan).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Menunggu verifikasi"
+        VERIFIED = "verified", "Diverifikasi"
+        REJECTED = "rejected", "Ditolak"
+
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="mushroom_payment_proofs",
+    )
+    invoice = models.ForeignKey(
+        MushroomInvoice, on_delete=models.PROTECT, related_name="payment_proofs",
+    )
+    file = models.FileField(upload_to=payment_proof_upload_path)
+    amount = models.DecimalField(
+        max_digits=19, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="mushroom_payment_proofs",
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="reviewed_mushroom_payment_proofs",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=240, blank=True)
+
+    class Meta:
+        ordering = ["-uploaded_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0), name="mushroom_payment_proof_amount_positive",
+            ),
+        ]
+        indexes = [models.Index(fields=["tenant", "status"])]
+
+    def __str__(self):
+        return f"Bukti {self.invoice.invoice_number} · {self.get_status_display()}"
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous = type(self).objects.filter(pk=self.pk).first()
+            if previous is None:
+                raise ValueError("Bukti transfer tidak ditemukan.")
+            if previous.status != self.Status.PENDING:
+                raise ValueError("Bukti transfer yang sudah diproses tidak dapat diubah.")
+            if self.status not in {self.Status.VERIFIED, self.Status.REJECTED}:
+                raise ValueError("Status bukti transfer tidak dikenal.")
+            if self.tenant_id != previous.tenant_id or self.invoice_id != previous.invoice_id:
+                raise ValueError("Bukti transfer tidak dapat dipindahkan ke tagihan lain.")
+            if (
+                self.file.name != previous.file.name
+                or Decimal(self.amount) != Decimal(previous.amount)
+                or self.uploaded_by_id != previous.uploaded_by_id
+            ):
+                raise ValueError("Berkas dan nominal bukti transfer tidak dapat diubah.")
+        else:
+            if self.status != self.Status.PENDING:
+                raise ValueError("Bukti transfer baru dimulai dengan status menunggu.")
+            if not self.invoice_id:
+                raise ValueError("Bukti transfer harus punya tagihan.")
+            if self.invoice.tenant_id != self.tenant_id:
+                raise ValueError("Bukti transfer harus berasal dari tagihan tenant yang sama.")
+            if self.invoice.source != MushroomInvoice.Source.PORTAL:
+                raise ValueError("Bukti transfer hanya untuk tagihan portal.")
+            if Decimal(self.amount) <= 0:
+                raise ValueError("Nominal bukti transfer harus lebih besar dari nol.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Bukti transfer tidak dapat dihapus.")
 
 
 class MushroomLateCost(models.Model):

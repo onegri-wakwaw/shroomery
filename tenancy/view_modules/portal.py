@@ -10,6 +10,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
@@ -17,6 +18,7 @@ from core.angka import format_angka
 
 from ..domain.portal.accounts import (
     approved_tenant_accesses,
+    portal_access_for_customer,
     portal_accesses_for_customer,
     portal_account_for_user,
     register_portal_account,
@@ -29,17 +31,24 @@ from ..domain.portal.notifications import (
     portal_notifications as portal_notification_rows,
     unread_notification_count,
 )
+from ..domain.portal.payments import (
+    payment_summary,
+    portal_transaction_rows,
+    upload_payment_proof,
+)
 from ..domain.portal.purchases import purchase_portal_mushroom
 from ..domain.sales.mushroom_sales import invoice_balance
 from ..forms.portal import (
     PortalAccessRequestForm,
     PortalLoginForm,
+    PortalPaymentProofForm,
     PortalPurchaseForm,
     PortalRegistrationForm,
     kg_field_name,
 )
-from ..models import MushroomInvoice, PortalTenantAccess, TenantCustomer
+from ..models import MushroomInvoice, MushroomPaymentProof, PortalTenantAccess, TenantCustomer
 from ..services import feature_enabled
+from .portal_files import payment_proof_file_response
 
 # Alamat tenant dicocokkan lewat slug atau nama persis.
 BACKEND = "django.contrib.auth.backends.ModelBackend"
@@ -375,21 +384,122 @@ def portal_invoice_detail(request, invoice_id):
             pk=invoice_id,
             tenant=tenant,
             customer__customer=account.customer,
+            source=MushroomInvoice.Source.PORTAL,
         )
         .select_related("customer")
-        .prefetch_related("lines__variety", "payments")
+        .prefetch_related("lines__variety", "payments", "payment_proofs")
         .first()
     )
     if invoice is None:
         messages.error(request, "Tagihan tidak ditemukan.")
         return redirect("portal-invoices")
 
+    summary = payment_summary(invoice)
+    balance = summary["balance"]
+    can_upload_proof = (
+        invoice.payment_method == MushroomInvoice.PaymentMethod.TRANSFER
+        and balance > 0
+        and not invoice.payment_proofs.filter(
+            status=MushroomPaymentProof.Status.PENDING,
+        ).exists()
+    )
+    proof_form = PortalPaymentProofForm(
+        request.POST or None, request.FILES or None,
+        initial={"amount": balance},
+    )
+    if request.method == "POST":
+        customer_link = _customer_link(tenant, account.customer)
+        if customer_link is None:
+            messages.error(request, "Relasi pelanggan pada tenant ini sudah tidak aktif.")
+            return redirect("portal-tenant-picker")
+        if proof_form.is_valid():
+            try:
+                upload_payment_proof(
+                    tenant=tenant,
+                    customer_link=customer_link,
+                    invoice=invoice,
+                    user=request.user,
+                    file=proof_form.cleaned_data["file"],
+                    amount=proof_form.cleaned_data["amount"],
+                    note=proof_form.cleaned_data.get("note", ""),
+                )
+            except ValueError as error:
+                proof_form.add_error(None, str(error))
+            else:
+                messages.success(
+                    request,
+                    "Bukti transfer terkirim. Tenant akan memverifikasi bukti Anda.",
+                )
+                return redirect("portal-invoice-detail", invoice_id=invoice.pk)
+
+    # Dihitung setelah penanganan POST supaya galat dari domain (mis. sudah
+    # ada bukti yang menunggu) tetap membuka kembali modal.
+    modal_open = "proof" if request.method == "POST" and proof_form.errors else ""
+    show_proof_modal = can_upload_proof or modal_open == "proof"
+
     return render(request, "portal/invoice_detail.html", _portal_context(
         account, tenant,
         invoice=invoice,
         lines=list(invoice.lines.all()),
-        balance=invoice_balance(invoice),
+        balance=balance,
+        summary=summary,
+        proofs=list(invoice.payment_proofs.all()),
+        proof_form=proof_form,
+        can_upload_proof=can_upload_proof,
+        show_proof_modal=show_proof_modal,
+        modal_open=modal_open,
         page_title=f"Tagihan {invoice.invoice_number}",
+    ))
+
+
+@login_required
+def portal_payment_proof_file(request, proof_id):
+    """Unduh bukti transfer milik pelanggan sendiri.
+
+    Pelanggan lain, pelanggan tanpa akses yang disetujui, dan staf tenant
+    lain tidak boleh membaca berkas ini.
+    """
+    account, redirect_response = _require_portal_account(request)
+    if redirect_response is not None:
+        return redirect_response
+    proof = (
+        MushroomPaymentProof.objects.filter(
+            pk=proof_id,
+            invoice__customer__customer=account.customer,
+            invoice__source=MushroomInvoice.Source.PORTAL,
+        )
+        .select_related("invoice__customer__customer", "tenant")
+        .first()
+    )
+    access = (
+        portal_access_for_customer(proof.tenant, account.customer) if proof else None
+    )
+    if (
+        proof is None
+        or access is None
+        or access.status != PortalTenantAccess.Status.APPROVED
+        or not feature_enabled(proof.tenant, "portal-customer")
+    ):
+        raise Http404("Bukti transfer tidak ditemukan.")
+    return payment_proof_file_response(proof)
+
+
+@login_required
+def portal_history(request):
+    """Histori transaksi portal: tagihan, pembayaran, dan bukti transfer."""
+    account, redirect_response = _require_portal_account(request)
+    if redirect_response is not None:
+        return redirect_response
+    tenant, _access = _portal_tenant(request, account)
+    if tenant is None:
+        messages.info(request, "Belum ada tenant yang menyetujui akses Anda.")
+        return redirect("portal-tenant-picker")
+
+    rows = portal_transaction_rows(tenant, account.customer)
+    return render(request, "portal/history.html", _portal_context(
+        account, tenant,
+        rows=rows,
+        page_title="Riwayat transaksi",
     ))
 
 

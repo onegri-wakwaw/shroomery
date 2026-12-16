@@ -92,6 +92,48 @@ def notify_invoice_issued(tenant, customer, invoice):
     )
 
 
+def notify_payment_recorded(tenant, customer, invoice, payment):
+    """Kabari pelanggan bahwa pembayaran tagihannya sudah tercatat."""
+    return PortalNotification.objects.create(
+        tenant=tenant,
+        customer=customer,
+        kind=PortalNotification.Kind.PAYMENT_RECORDED,
+        title=f"Pembayaran tagihan {invoice.invoice_number} tercatat",
+        body=f"Pembayaran Rp {format_angka(payment.amount)} sudah dicatat.",
+        invoice=invoice,
+    )
+
+
+def notify_proof_verified(tenant, customer, proof):
+    """Kabari pelanggan bahwa bukti transfernya diterima."""
+    return PortalNotification.objects.create(
+        tenant=tenant,
+        customer=customer,
+        kind=PortalNotification.Kind.PROOF_VERIFIED,
+        title="Bukti transfer diverifikasi",
+        body=(
+            f"Bukti transfer Rp {format_angka(proof.amount)} untuk tagihan "
+            f"{proof.invoice.invoice_number} sudah diverifikasi."
+        ),
+        invoice=proof.invoice,
+    )
+
+
+def notify_proof_rejected(tenant, customer, proof):
+    """Kabari pelanggan bahwa bukti transfernya ditolak."""
+    return PortalNotification.objects.create(
+        tenant=tenant,
+        customer=customer,
+        kind=PortalNotification.Kind.PROOF_REJECTED,
+        title="Bukti transfer ditolak",
+        body=(
+            f"Bukti transfer untuk tagihan {proof.invoice.invoice_number} "
+            "belum diterima. Silakan unggah bukti yang lebih jelas."
+        ),
+        invoice=proof.invoice,
+    )
+
+
 def portal_notifications(tenant, customer, *, unread_only=False):
     """Notifikasi satu pelanggan pada satu tenant."""
     queryset = PortalNotification.objects.filter(

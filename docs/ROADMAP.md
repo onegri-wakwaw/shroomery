@@ -112,11 +112,17 @@ pembelian portal (tagihan langsung, alokasi FIFO) — **selesai**: model
 `create_harvest`, lonceng notifikasi + badge belum dibaca, halaman
 `/portal/stok/` dengan form pembelian modal 900 px, snapshot harga + HPP,
 tagihan `source=portal`, dan jurnal **draft** sampai owner mem-posting;
-PR-3 bukti transfer + COD + histori transaksi — belum. Keputusan owner: tidak
+PR-3 bukti transfer + COD + histori transaksi — **selesai**: model
+`MushroomPaymentProof` (migrasi `tenancy/0062`), unggah bukti transfer
+(jpg/jpeg/png/pdf, maks 5 MB) dari halaman tagihan, verifikasi/tolak bukti di
+tab **Bukti transfer** (verifikasi mencatat pembayaran + jurnal kas), pencatatan
+COD tanpa berkas, halaman `/portal/riwayat/`, dan berkas bukti yang hanya
+dibaca lewat view terlindungi (pemilik tagihan atau staf tenant yang sama). Keputusan owner: tidak
 ada model pesanan/approval pesanan — panen diposting → notifikasi in-app →
 pelanggan membeli langsung di portal; satu akun global per pelanggan, akses
 wajib disetujui tenant; transfer + bukti dan COD keduanya didukung; pelanggan
-hanya melihat kg tersedia per jenis.
+hanya melihat kg tersedia per jenis. Batas: object storage media produksi,
+notifikasi email/WhatsApp, dan aplikasi Android belum dikerjakan.
 
 **Kriteria keluar:** pelanggan bisa memesan dan melihat riwayat tanpa data
 internal; 3–5 calon pengguna memintanya.

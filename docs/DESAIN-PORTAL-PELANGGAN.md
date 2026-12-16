@@ -4,11 +4,12 @@ Status: **DRAF — menunggu review owner.** Q1–Q5 sudah dikonfirmasi owner pad
 2026-12-16 (lihat §0). Q6–Q14 memakai rekomendasi default dokumen ini dan dapat
 ditolak saat review implementasi. Rencana implementasi: PR-1 s.d. PR-3 (§10).
 
-Status implementasi: **PR-1 dan PR-2 selesai** (PR-1: akun portal +
+Status implementasi: **PR-1, PR-2, dan PR-3 selesai** (PR-1: akun portal +
 persetujuan akses tenant + fitur `portal-customer` + halaman tenant "Portal
 Pelanggan", 34 tes; PR-2: notifikasi panen + stok per jenis + pembelian portal
-FIFO + tagihan + jurnal draft, 35 tes). PR-3 (bukti transfer + COD + histori
-transaksi) menyusul.
+FIFO + tagihan + jurnal draft, 39 tes; PR-3: bukti transfer + COD + histori
+transaksi, 26 tes). Batas yang tersisa: object storage media produksi,
+notifikasi email/WhatsApp, dan aplikasi Android (Fase 8).
 
 Dokumen terkait:
 
@@ -348,16 +349,21 @@ halaman publik: tanpa sidebar workspace, form boleh langsung di halaman
 
 ### 7.3 Halaman tenant "Portal Pelanggan"
 
-Empat tab (PR-2): **Menunggu** (permintaan akses), **Akses aktif** (pelanggan
-portal), **Nonaktif** (ditolak/dicabut), dan **Tagihan portal**. Setiap tab
-punya aksi yang jelas; pencarian/filter memakai GET. PR-3 menambah tab
-**Bukti transfer**.
+Lima tab (PR-3): **Menunggu** (permintaan akses), **Akses aktif** (pelanggan
+portal), **Nonaktif** (ditolak/dicabut), **Tagihan portal**, dan **Bukti
+transfer**. Setiap tab punya aksi yang jelas; pencarian/filter memakai GET.
+Semua aksi tulis (setujui/tolak/cabut, verifikasi/tolak bukti, catat
+pembayaran COD) berada di **modal 900 px** dengan toast global.
 
 ### 7.4 Media
 
 `MEDIA_ROOT = BASE_DIR / "media"` dan `MEDIA_URL = "/media/"`; `media/` masuk
-`.gitignore`. Pada `DEBUG=1` berkas dilayani `django.views.static.serve`;
-produksi harus menyalakan berkas lewat reverse proxy (dokumentasi STATUS).
+`.gitignore`. Berkas **tidak** dilayani Django sebagai direktori statis —
+`MEDIA_ROOT` tidak dipetakan ke URL publik. Bukti transfer hanya dibaca lewat
+view terlindungi: `/portal/bukti/<id>/` (pemilik tagihan) dan
+`/portal-pelanggan/bukti/<id>/` (staf tenant yang sama); keduanya menolak
+pemohon lain dengan 404. Produksi tetap butuh object storage atau reverse
+proxy yang replicating aturan akses tersebut (dokumentasi STATUS).
 
 ## 8. Aturan keuangan
 
@@ -387,9 +393,11 @@ produksi harus menyalakan berkas lewat reverse proxy (dokumentasi STATUS).
 | Stok jamur + form pembelian (modal 900 px) | `/portal/stok/` | pelanggan + akses approved |
 | Tagihan | `/portal/tagihan/` | pelanggan + akses approved |
 | Detail tagihan | `/portal/tagihan/<int:invoice_id>/` | pemilik tagihan |
+| Berkas bukti transfer (pelanggan) | `/portal/bukti/<int:proof_id>/` | pemilik tagihan + akses approved |
 | Notifikasi | `/portal/notifikasi/` | pelanggan + akses approved |
 | Riwayat transaksi | `/portal/riwayat/` | pelanggan + akses approved |
 | Manajemen portal (tenant) | `/portal-pelanggan/` | staf tenant + fitur `portal-customer` |
+| Berkas bukti transfer (tenant) | `/portal-pelanggan/bukti/<int:proof_id>/` | staf tenant yang sama |
 
 Catatan implementasi PR-2: pembelian tidak memakai URL terpisah
 (`/portal/beli/` pada draf awal). Form pembelian hidup di **modal 900 px** pada
@@ -410,15 +418,33 @@ PR-2 **sudah dikirim** — `PortalNotification` (migrasi `tenancy/0061`), notifi
 panen otomatis di `create_harvest`, notifikasi keputusan akses dan tagihan,
 halaman stok per jenis `/portal/stok/` dengan form pembelian modal 900 px,
 alokasi lot FIFO, snapshot harga + HPP, tagihan `source=portal`, dan jurnal
-**draft**. PR-3 belum dikerjakan.
+**draft**. PR-3 **sudah dikirim** — `MushroomPaymentProof` (migrasi
+`tenancy/0062`), unggah bukti transfer dari halaman tagihan (modal 900 px,
+jpg/jpeg/png/pdf maks 5 MB), tab **Bukti transfer** di halaman tenant
+(verifikasi/tolak + catatan), pencatatan COD tanpa berkas, dan halaman
+histori `/portal/riwayat/`.
 
-Keterbatasan PR-2 yang diketahui: belum ada halaman "ubah kata sandi" khusus
+Catatan implementasi PR-3:
+
+- Bukti transfer **tidak pernah** membukukan kas; verifikasi baru mencatat
+  `MushroomPayment` + jurnal `Dr 1100 / Cr 1200`, penolakan tidak.
+- Status bukti hanya maju satu kali (`pending` → `verified`/`rejected`);
+  berkas, nominal, dan tagihan tidak boleh diubah, dan berkas tidak dapat
+  dihapus.
+- Nominal bukti tidak boleh melebihi sisa tagihan; hanya satu bukti
+  `pending` per tagihan.
+- COD dicatat tenant saatandover pada tab **Tagihan portal** (modal "Catat
+  pembayaran"), tanpa berkas bukti.
+- Penyajian berkas memakai view terlindungi (`/portal/bukti/<id>/` untuk
+  pemilik tagihan, `/portal-pelanggan/bukti/<id>/` untuk staf tenant);
+  `MEDIA_ROOT` tidak dipetakan ke URL publik, jadi URL mentah tidak bisa
+  dipakai pelanggan lain. Object storage/reverse proxy produksi belum
+  disiapkan (§7.4).
+
+Keterbatasan PR-3 yang diketahui: belum ada halaman "ubah kata sandi" khusus
 portal (pelanggan memakai alur "Lupa kata sandi?" di halaman masuk portal);
-belum ada unggah bukti transfer maupun pencatatan pembayaran COD (itu PR-3),
-jadi tagihan portal belum bisa dibayar dari sisi pelanggan; belum ada histori
-transaksi terpisah (`/portal/riwayat/`); notifikasi belum punya tombol "tandai
-satu dibaca" (hanya tandai semua); halaman tenant belum punya tab "Bukti
-transfer" (PR-3).
+notifikasi belum punya tombol "tandai satu dibaca" (hanya tandai semua);
+object storage dan reverse proxy media untuk produksi belum disiapkan.
 
 Setiap PR: suite hijau (PostgreSQL lokal + PostgreSQL CI), `makemigrations
 --check` bersih, drift build CSS bersih, dan `docs/STATUS.md` diperbarui.
@@ -450,7 +476,7 @@ Setiap PR: suite hijau (PostgreSQL lokal + PostgreSQL CI), `makemigrations
 | Jurnal tagihan portal tertahan sebagai draft | Sudah jadi pola non-owner; owner mem-posting di halaman Keuangan. Pelanggan tidak perlu melakukan apa-apa: tagihan tetap sah dan pembayaran dicatat lewat `MushroomPayment` |
 | Pelanggan memesan melebihi stok antar-pengguna | Stok dikunci (`select_for_update`) dan divalidasi ulang saat membuat tagihan |
 | Bukti transfer palsu | Verifikasi manual staf tenant; berkas tidak pernah membukukan kas sendiri |
-| Penyimpanan berkas lokal | Disediakan hook MEDIA_URL; pindah ke object storage saat produksi (Fase 4) |
+| Penyimpanan berkas lokal | Disediakan hook MEDIA_URL + `static()` khusus DEBUG; pindah ke object storage/reverse proxy saat produksi (Fase 4) |
 | Notifikasi hanya di web | Endpoint Android belum ada (Fase 8); model notifikasi sudah tenant+customer scoped |
 
 ## 13. Referensi kode
@@ -460,6 +486,9 @@ Setiap PR: suite hijau (PostgreSQL lokal + PostgreSQL CI), `makemigrations
 | Model customer | `tenancy/models.py` (`Customer`, `TenantCustomer`) |
 | Modul Customer (tenant) | `tenancy/view_modules/customers.py`, `tenancy/templates/tenancy/customers/list.html` |
 | Domain penjualan jamur | `tenancy/domain/sales/mushroom_sales.py` |
+| Domain portal | `tenancy/domain/portal/` (akun, katalog, notifikasi, pembelian, pembayaran) |
+| View portal (pelanggan) | `tenancy/view_modules/portal.py` |
+| View tenant portal | `tenancy/view_modules/portal_management.py` |
 | Jurnal jamur | `finance/mushroom_sales.py` |
 | Panen | `tenancy/domain/production/harvest.py`, `tenancy/models.py` (`Harvest`) |
 | Fitur & paket | `tenancy/management/commands/seed_catalog.py`, `tenancy/services.py` |

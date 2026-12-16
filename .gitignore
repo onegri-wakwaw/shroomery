@@ -12,6 +12,9 @@ logs/
 node_modules/
 .pytest_cache/
 
+# Berkas unggahan pengguna (bukti transfer portal)
+media/
+
 # Berkas lokal/rahasia
 cookies.txt
 *.log

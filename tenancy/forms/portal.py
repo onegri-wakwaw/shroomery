@@ -12,6 +12,7 @@ from core.angka import format_angka
 
 from ..domain.portal.accounts import is_staff_user, portal_account_for_user
 from ..domain.portal.catalog import MIN_ORDER_KG
+from ..domain.portal.payments import validate_payment_proof_file
 from ..models import MushroomInvoice
 from ..security import LoginThrottleMixin
 from .angka import AngkaDecimalField, AngkaInput
@@ -185,3 +186,50 @@ class PortalPurchaseForm(forms.Form):
             raise forms.ValidationError("Pilih minimal satu jenis jamur untuk dibeli.")
         cleaned["quantities"] = quantities
         return cleaned
+
+
+class PortalPaymentProofForm(forms.Form):
+    """Unggah bukti transfer untuk satu tagihan portal.
+
+    Berkas hanya boleh JPG/PNG/PDF maksimal 5 MB; nominal tidak boleh melebihi
+    sisa tagihan (diperiksa lagi di domain saat bukti disimpan).
+    """
+
+    amount = AngkaDecimalField(
+        min_value=Decimal("0.01"), max_digits=19, decimal_places=2,
+        label="Nominal transfer (Rp)",
+        widget=AngkaInput(preset="uang", attrs={"placeholder": "Contoh: 300.000"}),
+    )
+    file = forms.FileField(
+        label="Berkas bukti transfer",
+        help_text="Format JPG, PNG, atau PDF. Maksimal 5 MB.",
+    )
+    note = forms.CharField(
+        required=False, max_length=240, label="Catatan untuk tenant",
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        style_fields(self)
+        self.fields["file"].widget.attrs["accept"] = ".jpg,.jpeg,.png,.pdf"
+
+    def clean_file(self):
+        uploaded = self.cleaned_data["file"]
+        error = validate_payment_proof_file(uploaded)
+        if error:
+            raise forms.ValidationError(error)
+        return uploaded
+
+
+class PortalProofReviewForm(forms.Form):
+    """Catatan tenant saat memverifikasi atau menolak bukti transfer."""
+
+    note = forms.CharField(
+        required=False, max_length=240, label="Catatan",
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        style_fields(self)
