@@ -288,6 +288,11 @@ def close_fruiting_month(*, tenant, user, month_start):
                 note=f"True-up tarif fruiting {month_start:%m/%Y}.",
                 created_by=user,
             )
+        # Baris tagihan jamur yang masih provisional ikut dikoreksi agar
+        # HPP dan margin penjualan mencerminkan tarif final.
+        from ..sales.mushroom_sales import post_late_costs_for_fruiting
+
+        post_late_costs_for_fruiting(period=period, user=user)
     return period
 
 

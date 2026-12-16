@@ -383,6 +383,7 @@ MAPPING_RULES = {
     "COGS_BAGLOG": ({"cogs"}, {"cogs"}),
     "SALES_REVENUE_MUSHROOM": ({"revenue"}, {"revenue"}),
     "COGS_MUSHROOM": ({"cogs"}, {"cogs"}),
+    "WRITE_OFF_EXPENSE": ({"expense"}, {"operating_expense"}),
     "PAYROLL_EXPENSE": ({"expense"}, {"operating_expense"}),
     "PAYROLL_PAYABLE": ({"liability"}, {"current_liability"}),
     "DEPRECIATION_EXPENSE": ({"expense"}, {"operating_expense"}),
@@ -410,6 +411,7 @@ class AccountMapping(models.Model):
         COGS_BAGLOG = "COGS_BAGLOG", "HPP baglog"
         SALES_REVENUE_MUSHROOM = "SALES_REVENUE_MUSHROOM", "Penjualan jamur segar"
         COGS_MUSHROOM = "COGS_MUSHROOM", "HPP jamur segar"
+        WRITE_OFF_EXPENSE = "WRITE_OFF_EXPENSE", "Beban write-off"
         PAYROLL_EXPENSE = "PAYROLL_EXPENSE", "Beban tenaga kerja produksi"
         PAYROLL_PAYABLE = "PAYROLL_PAYABLE", "Utang upah"
         DEPRECIATION_EXPENSE = "DEPRECIATION_EXPENSE", "Beban penyusutan"

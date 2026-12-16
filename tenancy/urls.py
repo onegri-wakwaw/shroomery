@@ -1,7 +1,7 @@
 from django.urls import path
 from . import views
 from .view_modules import audit as audit_views
-from .view_modules import baglog as baglog_views, baglog_sales as baglog_sales_views, customers as customer_views, machines as machine_views, materials as material_views, platform as platform_views, production as production_views, reports as report_views, settings as settings_views
+from .view_modules import baglog as baglog_views, baglog_sales as baglog_sales_views, customers as customer_views, machines as machine_views, materials as material_views, mushroom_sales as mushroom_sales_views, platform as platform_views, production as production_views, reports as report_views, settings as settings_views
 
 urlpatterns = [
     path("register/", platform_views.register_tenant, name="register-tenant"),
@@ -41,6 +41,7 @@ urlpatterns = [
     path("production/overhead/", production_views.production_overhead, name="production-overhead"),
     path("production/overhead/close/", production_views.production_overhead_close, name="production-overhead-close"),
     path("production/baglog/harvest/", production_views.harvest_home, name="harvest-home"),
+    path("production/mushroom/sales/", mushroom_sales_views.mushroom_invoice, name="mushroom-invoice"),
     path("production/baglog/stock/", baglog_views.baglog_stock, name="baglog-stock"),
     path("production/baglog/incubation/", baglog_views.baglog_stock, name="baglog-incubation"),
     path("production/baglog/kumbung/", baglog_views.baglog_stock, name="baglog-kumbung"),

@@ -25,7 +25,7 @@ Dokumen terkait:
 | Sumber harga jual | [DEFAULT] Q4 | Daftar harga per jenis (+opsional per pelanggan), override di tagihan |
 | Akun persediaan jamur | [DEFAULT] Q5 | Pakai 1330 (rename + backfill) |
 | Write-off busuk/afkir | [DEFAULT] Q7 | 6180 Beban Lain-lain |
-| Paket fitur | [DEFAULT] Q6 | BASIC + PRO (fitur anak `mushroom-sales` di bawah `sales`) |
+| Paket fitur | [DEFAULT] Q6 | BASIC + PRO (grup `mushroom-sales` dengan anak `mushroom-harvest` dan `mushroom-invoice`) |
 | Jurnal late cost (baglog & jamur) | Di luar cakupan | Mengikuti keputusan terpisah DESAIN-KEUANGAN §8 |
 
 ## 1. Tujuan dan ruang lingkup
@@ -120,7 +120,7 @@ Tiga opsi konsisten dengan data yang ada:
 | Opsi | Mekanisme | Plus | Minus |
 |---|---|---|---|
 | **A. Basis afkir [SARAN]** | Setiap panen mencatat `baglog_diafkir`. Biaya baglog yang dikonversi = `baglog_diafkir × HPP penuh per baglog` (snapshot `cost_per_baglog` alokasi lot). Panen berikutnya untuk baglog yang masih hidup tidak membawa biaya baglog lagi. | Persis rumus §8.3; tanpa estimasi; total biaya lot terkunci benar (tiap baglog costs-nya counted tepat sekali, saat pensiun); memakai ledger rak yang sudah ada. | Panen awal siklus terlihat "murah" (hanya overhead fruiting); margin per panen terdistorsi dalam siklus sampai baglog mulai diafkir. |
-| B. Yield harapan per jenis | Parameter `expected_kg_per_baglog` per varietas; biaya baglog per kg = `HPP per baglog / expected_kg`; tiap panen mengonversi `kg × tarif` dan mengafkir baglog hanya saat habis期望. | Margin per panen lebih halus. | Butuh estimasi per varietas (beban owner); estimasi salah = biaya menyimpang; lebih banyak parameter. |
+| B. Yield harapan per jenis | Parameter `expected_kg_per_baglog` per varietas; biaya baglog per kg = `HPP per baglog / expected_kg`; tiap panen mengonversi `kg × tarif` dan mengafkir baglog hanya saat habis tercapai. | Margin per panen lebih halus. | Butuh estimasi per varietas (beban owner); estimasi salah = biaya menyimpang; lebih banyak parameter. |
 | C. Write-off akhir siklus | Biaya baglog tidak dialokasikan per panen; seluruh nilai buku lot dibebankan saat lot diakhiri (afkir massal) atau prorata ke panen bulan penutupan. | Paling sederhana secara eksekusi. | Margin per panen/mesin tidak bermakna selama siklus; lonjakan COGS di akhir. |
 
 **Keputusan owner 2026-12-16: A untuk v1** (Q2 dikonfirmasi: satu baglog
@@ -169,8 +169,8 @@ HPP per kg           = HPP panen total / kg_panen
 ```
 
 - `HPP penuh per baglog` = `cost_per_baglog` pada `InoculationAllocation`
-  (sudah包含 seed, source cost, shared material, machine overhead; true-up
-  overhead mengikuti status finality logging sumber seperti机制 baglog).
+  (sudah mencakup seed, source cost, shared material, machine overhead; true-up
+  overhead mengikuti status finality logging sumber seperti mekanisme baglog).
 - Panen tanpa baglog diafkir (Q2: baglog masih produktif) sah:
   `biaya_baglog_panen = 0`; HPP per kg hanya porsi fruiting.
 - Pembagian 0 dikunci guard domain (aturan division guard yang baru
@@ -187,6 +187,17 @@ avg_cost_per_kg lot = Σ HPP panen total lot / Σ kg panen lot   (setiap panen)
 
 - Baris tagihan membekukan `unit_cost` = rata-rata berjalan saat tagihan
   terbit (snapshot, tidak ditimpa; pola `BaglogInvoiceLine.unit_cost`).
+- Basis snapshot disimpan eksplisit pada baris: `cost_basis_kg` (Σ kg panen
+  yang jadi dasar) dan `cost_basis_total` (Σ biaya efektif panen, termasuk
+  true-up `HarvestCostAdjustment`). `unit_cost` divalidasi =
+  `cost_basis_total / cost_basis_kg` (8 desimal); `cost_basis_kg > 0`.
+- Basis yang dihitung saat tagihan terbit adalah panen lot yang **sudah
+  tercatat** saat itu (`Harvest.created_at ≤ MushroomInvoice.created_at`).
+  `create_mushroom_invoice` dan `create_harvest` sama-sama mengunci baris
+  `Tenant`, jadi tidak ada celah race antara panen baru dan tagihan baru.
+- True-up tarif fruiting berikutnya tidak mengubah snapshot: dihitung ulang
+  dari basis yang sama dan dicatat sebagai `MushroomLateCost` bertanda
+  (lihat §5.5; jurnal late cost belum ada, lihat §1.3).
 - Alternatif per-panen (baris tagihan menaut `Harvest` spesifik) ditolak
   untuk v1: jamur dari satu lot tercampur di pasaran; penautan menambah
   kompleksitas tanpa manfaat nyata. [TERBUKA minor — bandingkan jika owner
@@ -244,13 +255,16 @@ Efek samping atomik (satu `transaction.atomic`):
 - `MushroomInvoiceLine`: `allocation` (lot, untuk jejak COGS), `variety`,
   `quantity_kg` Decimal(15,4) > 0, `unit_price` Decimal(15,2),
   `line_total`, `unit_cost` Decimal(27,8) (snapshot rata-rata berjalan lot),
-  `cost_total` Decimal(19,4) = `unit_cost × kg` (konsistensi divalidasi di
-  `save()`, pola `BaglogInvoiceLine`), immutable.
-- Tidak ada `cost_status` provisional/final di v1: true-up fruiting lewat
-  subledger `MushroomLateCost` [Fase PR2], COGS baglog sudah final karena
-  `cost_per_baglog` snapshot alokasi (mengikuti finality logging sumber —
-  [SARAN] same `cost_status` boleh ditambahkan jika owner mau selaras
-  dengan tagihan baglog).
+  `cost_basis_kg` + `cost_basis_total` (basis panen yang dihitung saat
+  tagihan terbit), `cost_total` Decimal(19,4) = `unit_cost × kg`
+  (konsistensi divalidasi di `save()`, pola `BaglogInvoiceLine`), immutable.
+- `cost_status` provisional/final ditambahkan (pola `BaglogInvoiceLine`):
+  baris berstatus provisional selama ada panen pada basis snapshot yang bulan
+  fruiting-nya belum final. Basis snapshot = panen lot yang sudah tercatat
+  saat tagihan terbit (`Harvest.created_at ≤ MushroomInvoice.created_at`),
+  sehingga true-up berikutnya dapat dihitung tanpa mengubah snapshot baris.
+  Keputusan owner Q4/Q9 tetap berlaku; `cost_status` hanya selaras dengan
+  penjualan baglog agar late cost punya status yang sama.
 
 ### 5.4 `MushroomPayment` — cermin `BaglogPayment` (tanggal, jumlah,
 referensi, catatan; immutable).
@@ -258,14 +272,18 @@ referensi, catatan; immutable).
 ### 5.5 `MushroomLateCost` — cermin `BaglogLateCost` (per baris tagihan,
 jumlah bertanda non-nol, `unit_cost_before/after`, periode overhead fruiting;
 immutable). Dipakai true-up tarif fruiting pada baris tagihan yang terbit
-sebelum tarif final (§4.2). **Fase PR2.** True-up pada level panen sendiri
-sudah ditangani `HarvestCostAdjustment` (PR-1).
+sebelum tarif final (§4.2). **Fase PR2 — sudah diimplementasikan.** True-up
+pada level panen sendiri sudah ditangani `HarvestCostAdjustment` (PR-1).
+Perhitungan: `harga_final = (Σ biaya basis + Σ true-up) / Σ kg basis`;
+selisih terhadap snapshot baris dicatat per baris sebagai late cost bertanda
+(positif/negatif) tanpa mengubah snapshot.
 
 ### 5.6 Write-off
 
-`MushroomWriteOff` [SARAN]: tanggal, lot (null untuk busuk umum), `rack`
-(null), `quantity_kg` > 0, alasan/kategori (`busuk` | `afkir_lot`), nilai
-buku yang dikeluarkan (snapshot rata-rata berjalan), created_by. Immutable.
+`MushroomWriteOff` [SARAN]: tanggal, lot, `rack` (untuk afkir baglog),
+`quantity_kg` (jamur busuk) atau `quantity_baglog` (afkir akhir siklus),
+kategori (`spoiled` | `baglog_retired`), nilai buku yang dikeluarkan
+(snapshot rata-rata berjalan), created_by. Immutable.
 Efek: kurangi 1330 (jamur) atau kurangi ledger rak + 1320 (afkir baglog
 akhir siklus tanpa panen) + jurnal §6.
 
@@ -277,17 +295,22 @@ akhir siklus tanpa panen) + jurnal §6.
   - `COGS_MUSHROOM` → 5200
   - `MUSHROOM_INVENTORY` → 1330
   - `OVERHEAD_CONTROL` → 1340 (sudah ada; dipakai alur fruiting)
+  - `WRITE_OFF_EXPENSE` → 6180 (baru di PR-2; backfill tenant lama lewat
+    migrasi `finance/0008`)
 - `COA_TEMPLATE`/nama akun 1330: [TERBUKA] Q5 — rename "WIP Kumbung" →
   "Persediaan Jamur Segar" + backfill nama untuk tenant lama (rename tidak
   mengubah kode/saldo; aman). Rekomendasi: ya, karena 1330 sekarang
   specifically persediaan jamur.
 - Fitur katalog (`seed_catalog`): `("mushroom-sales", "Jamur Segar", False,
-  False, 41, None)` dan `("mushroom-harvest", "Panen", False, False, 42,
-  "mushroom-sales")`; paket BASIC + PRO (Premium otomatis semua). Catatan
-  implementasi: sidebar hanya mendukung dua tingkat (fitur induk + anak),
-  sehingga `mushroom-sales` menjadi modul induk "Jamur Segar" dan
-  `mushroom-harvest` anaknya — bukan anak dari `sales`. Menu tetap dibangun
-  dari tabel `Feature` + `route_map`, tanpa menu hardcoded.
+  False, 41, None)`, `("mushroom-harvest", "Panen", False, False, 42,
+  "mushroom-sales")`, dan `("mushroom-invoice", "Penjualan Jamur Segar",
+  False, False, 43, "mushroom-sales")`; paket BASIC + PRO (Premium otomatis
+  semua). Catatan implementasi: sidebar hanya mendukung dua tingkat (fitur
+  induk + anak), sehingga `mushroom-sales` menjadi modul induk "Jamur Segar"
+  dan `mushroom-harvest` + `mushroom-invoice` anaknya — bukan anak dari
+  `sales`. `mushroom-sales` tidak punya `route_map` sendiri (induk hanya
+  grup). Menu tetap dibangun dari tabel `Feature` + `route_map`, tanpa menu
+  hardcoded.
 
 ## 6. Posting dan akun (GL opsi M1 — [KEPUTUSAN] Q3)
 
@@ -329,8 +352,10 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
 ## 7. UI dan navigasi (patuh ATURAN-UI-GLOBAL)
 
 - **Menu**: grup "Jamur Segar" (fitur `mushroom-sales`) berisi item **Panen**
-  (`mushroom-harvest`); item **Penjualan Jamur Segar** menyusul di PR-2 dengan
-  gating `mushroom-sales` yang sama.
+  (`mushroom-harvest`) dan **Penjualan Jamur Segar** (`mushroom-invoice`);
+  keduanya anak dari `mushroom-sales` karena sidebar hanya mendukung dua
+  tingkat. Menu tetap dibangun dari tabel `Feature` + `route_map`, tanpa menu
+  hardcoded.
 - **Halaman Panen** (kerangka tiga baris):
   1. Metrik: kg panen bulan ini, baglog diafkir, tarif fruiting per kg
      (snapshot bulan berjalan), rata-rata HPP/kg.
@@ -342,9 +367,11 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
   saldo, `select_for_update` saat simpan), rak, tanggal, kg (`AngkaInput`
   4 desimal), baglog diafkir (integer, guard ≤ saldo), catatan. Error
   validasi = tooltip persisten dekat field; hasil = toast global.
-- **Halaman Penjualan Jamur** (cermin halaman penjualan baglog): metrik
-  (pendapatan, COGS, margin, piutang), filter, tabel tagihan + pembayaran +
-  write-off; kelola daftar harga (modal).
+- **Halaman Penjualan Jamur** (cermin halaman penjualan baglog) di
+  `/production/mushroom/sales/`: metrik (stok, nilai persediaan, piutang,
+  pendapatan/HPP/margin/write-off bulan ini), tabel stok per lot, tabel
+  tagihan (total, HPP awal, late cost, margin, dibayar, sisa), daftar harga,
+  dan write-off; semua aksi memakai modal 900 px.
 - **Overhead**: halaman `/production/overhead/` mendapat **tab** "Pool
   Baglog" / "Pool Fruiting" (tabel terkait dalam satu halaman → tab, §4
   ATURAN-UI-GLOBAL); form item + tutup bulan mengikuti mekanisme yang ada.
@@ -370,11 +397,14 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
 3. Tutup pool fruiting: pool 1.000.000, kg panen bulan itu 2.000 → tarif
    500; true-up saat pool final berubah → baris `MushroomLateCost` bertanda
    benar (positif/negatif), snapshot awal tidak berubah.
-4. Tagihan: 12 kg × 3.000; unit_cost snapshot avg lot; `cost_total` = 12 ×
-   avg; jurnal pendapatan+COGS seimbang; pembayaran → kas.
-5. Write-off busuk 3 kg: nilai buku 3 × avg; jurnal Dr 6180 / Cr 1330;
-   saldo 1330 turun tepat.
-6. Afkir baglog akhir siklus: nilai buku keluar 1320 → Dr 6180.
+4. Tagihan: 12 kg × 25.000/kg = 300.000; `unit_cost` snapshot avg lot
+   (700/kg); `cost_total` = 12 × 700 = 8.400; jurnal `Dr 1200 300.000 /
+   Cr 4200 300.000 / Dr 5200 8.400 / Cr 1330 8.400` seimbang; pembayaran
+   100.000 → `Dr 1100 / Cr 1200`, sisa tagihan 200.000.
+5. Write-off busuk 3 kg: nilai buku 3 × 700 = 2.100; jurnal `Dr 6180 /
+   Cr 1330`; saldo 1330 turun tepat (35.000 − 8.400 − 2.100 = 24.500).
+6. Afkir baglog akhir siklus: 20 baglog × 1.000 = 20.000 keluar dari 1320 →
+   `Dr 6180 / Cr 1320`; saldo rak lot turun 20.
 7. Guard: afkir > saldo rak ditolak; kg ≤ 0 ditolak; harga negatif ditolak;
    edit/hapus panen-tagihan-pembayaran ditolak (immutable).
 8. Lintas tenant: lot/rak/harga/tagihan tenant B tidak terlihat/dipakai
@@ -384,7 +414,10 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
 10. Integrasi auto-ledger: tenant dengan finance aktif tapi belum pernah
     buka halaman keuangan → panen/tagihan tetap menjurnal (ensure_ledger).
 11. Konsistensi neraca: setelah serangkaian operasi, Σ1330 = nilai panen
-    belum terjual; Σ1340 = fruiting terkapitalisasi belum terjual.
+    belum terjual; Σ1340 = fruiting terkapitalisasi belum terjual. Catatan:
+    jurnal true-up/late cost belum ada (di luar cakupan §1.3), jadi saldo GL
+    1330 mencerminkan biaya panen provisional; nilai manajerial memakai biaya
+    efektif.
 
 ## 10. Rencana implementasi bertahap
 
@@ -395,6 +428,10 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
 | PR-3 | Katalog fitur + menu + halaman panen/penjualan + tab overhead + rekap bulanan + dokumen (STATUS/CATATAN/ROADMAP) | Fitur ter-gating & ter-navigasi |
 
 Setiap PR: suite hijau (SQLite lokal + PostgreSQL CI), STATUS.md diperbarui.
+
+Status: PR-1 selesai (PR #18), PR-2 selesai (harga, tagihan, pembayaran,
+write-off, late cost, jurnal, halaman penjualan + 39 tes). PR-3 menyisakan
+rekap bulanan (tab di halaman penjualan) dan polish navigasi/katalog fitur.
 
 ## 11. Keputusan owner (2026-12-16)
 
@@ -408,7 +445,7 @@ dapat ditolak saat review implementasi.
 | Q3 | GL: M1 (overhead fruiting = biaya produk, via 1340→1330→5200) atau M2 (beban periode)? | **M1 [KEPUTUSAN]** (§6) |
 | Q4 | Sumber harga jual: daftar harga per jenis (+per pelanggan) + override tagihan? | **Ya [DEFAULT]** (§4.5) |
 | Q5 | Rename akun 1330 "WIP Kumbung" → "Persediaan Jamur Segar" + backfill nama? | **Ya [DEFAULT]** (§5.7) |
-| Q6 | Paket: `mushroom-sales` di BASIC + PRO? | **Ya [DEFAULT]** (§5.7) |
+| Q6 | Paket: `mushroom-sales` di BASIC + PRO? | **Ya [DEFAULT]** (§5.7); grup "Jamur Segar" dengan anak Panen + Penjualan |
 | Q7 | Write-off memakai 6180 Beban Lain-lain (tanpa akun baru)? | **Ya [DEFAULT]** (§6) |
 | Q8 | Panen wajib menaut rak (ledger konsisten) atau boleh kosong? | **Wajib rak [DEFAULT]** (§5.1) |
 | Q9 | Tagihan jamur v1 tanpa alur pesanan/reservasi (tagihan langsung)? | **Ya [KEPUTUSAN]** (§1.2) |
@@ -429,3 +466,10 @@ dapat ditolak saat review implementasi.
 - `finance/api.py` + `finance/baglog_sales.py`: pola posting dokumen sumber
   (`_ledger_gate`, `_ledger_date_with_note`, `source_key` idempoten).
 - `finance/services.py`: `MAPPING_TEMPLATE`, `COA_TEMPLATE`, `initialize_tenant`.
+- PR-2: `tenancy/domain/sales/mushroom_sales.py` (harga, basis biaya lot,
+  stok, tagihan, pembayaran, write-off, late cost),
+  `tenancy/forms/sales/mushroom.py`, `tenancy/view_modules/mushroom_sales.py`,
+  `tenancy/templates/tenancy/mushroom/sales.html`,
+  `finance/mushroom_sales.py` (jurnal tagihan/pembayaran/write-off),
+  `tenancy/tests/test_mushroom_sales.py` (39 tes), migrasi `tenancy/0059` +
+  `finance/0008`.

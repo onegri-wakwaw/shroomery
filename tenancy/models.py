@@ -2262,6 +2262,270 @@ class HarvestCostAdjustment(models.Model):
         raise ValueError("Penyesuaian biaya panen tidak dapat dihapus.")
 
 
+class MushroomSalePrice(models.Model):
+    """Harga jual jamur segar per kg per jenis dan (opsional) pelanggan."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="mushroom_sale_prices")
+    variety = models.ForeignKey(Variety, on_delete=models.PROTECT, related_name="mushroom_sale_prices")
+    customer = models.ForeignKey(
+        TenantCustomer, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="mushroom_sale_prices",
+    )
+    price_per_kg = models.DecimalField(max_digits=15, decimal_places=2, validators=[MinValueValidator(0)])
+    effective_from = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["effective_from", "id"]
+        indexes = [models.Index(fields=["tenant", "variety", "effective_from"])]
+
+    def save(self, *args, **kwargs):
+        if self.variety.tenant_id != self.tenant_id:
+            raise ValueError("Jenis jamur harus berasal dari tenant yang sama.")
+        if self.customer_id and (
+            self.customer.tenant_id != self.tenant_id
+            or not self.customer.is_buyer or not self.customer.is_active
+        ):
+            raise ValueError("Pelanggan harga khusus harus merupakan pembeli aktif pada tenant yang sama.")
+        if self.pk:
+            raise ValueError("Riwayat harga jamur tidak dapat diedit; buat harga baru dengan tanggal berlaku.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Riwayat harga jamur tidak dapat dihapus.")
+
+
+class MushroomInvoice(models.Model):
+    """Tagihan penjualan jamur segar; terbit langsung tanpa pesanan (Q9)."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="mushroom_invoices")
+    customer = models.ForeignKey(
+        TenantCustomer, on_delete=models.PROTECT, related_name="mushroom_invoices",
+    )
+    invoice_number = models.CharField(max_length=36, unique=True, editable=False)
+    invoice_date = models.DateField(default=timezone.localdate)
+    total = models.DecimalField(max_digits=19, decimal_places=2, default=0)
+    note = models.CharField(max_length=240, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-invoice_date", "-id"]
+        indexes = [models.Index(fields=["tenant", "invoice_date"])]
+
+    def save(self, *args, **kwargs):
+        if self.customer.tenant_id != self.tenant_id or not self.customer.is_buyer or not self.customer.is_active:
+            raise ValueError("Pelanggan tagihan harus pembeli aktif dan berasal dari tenant yang sama.")
+        if self.pk:
+            raise ValueError("Tagihan jamur yang sudah dibuat tidak dapat diedit.")
+        Tenant.objects.select_for_update(of=("self",)).get(pk=self.tenant_id)
+        if not self.invoice_number:
+            count = type(self).objects.filter(
+                tenant_id=self.tenant_id, invoice_date=self.invoice_date,
+            ).count()
+            self.invoice_number = f"INV-JS-{self.tenant_id}-{self.invoice_date:%y%m%d}-{count + 1:04d}"
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Tagihan jamur tidak dapat dihapus.")
+
+
+class MushroomInvoiceLine(models.Model):
+    """Baris tagihan jamur: kg, harga jual, dan snapshot HPP rata-rata lot.
+
+    ``unit_cost`` adalah rata-rata berjalan biaya panen lot saat tagihan
+    terbit. Basisnya disimpan pada ``cost_basis_kg`` dan ``cost_basis_total``
+    sehingga true-up tarif fruiting berikutnya dapat dihitung sebagai late
+    cost tanpa mengubah snapshot baris.
+    """
+
+    class CostStatus(models.TextChoices):
+        PROVISIONAL = "provisional", "Provisional"
+        FINAL = "final", "Final"
+
+    invoice = models.ForeignKey(MushroomInvoice, on_delete=models.PROTECT, related_name="lines")
+    allocation = models.ForeignKey(
+        InoculationAllocation, on_delete=models.PROTECT, related_name="mushroom_invoice_lines",
+    )
+    variety = models.ForeignKey(Variety, on_delete=models.PROTECT, related_name="mushroom_invoice_lines")
+    quantity_kg = models.DecimalField(max_digits=15, decimal_places=4, validators=[MinValueValidator(Decimal("0.0001"))])
+    unit_price = models.DecimalField(max_digits=15, decimal_places=2, validators=[MinValueValidator(0)])
+    line_total = models.DecimalField(max_digits=19, decimal_places=2)
+    unit_cost = models.DecimalField(max_digits=27, decimal_places=8, default=0)
+    cost_basis_kg = models.DecimalField(
+        max_digits=15, decimal_places=4, default=0,
+        help_text="Kg panen yang menjadi dasar snapshot HPP baris ini.",
+    )
+    cost_basis_total = models.DecimalField(
+        max_digits=19, decimal_places=4, default=0,
+        help_text="Total biaya panen yang menjadi dasar snapshot HPP baris ini.",
+    )
+    cost_total = models.DecimalField(max_digits=19, decimal_places=4, default=0)
+    cost_status = models.CharField(
+        max_length=12, choices=CostStatus.choices, default=CostStatus.PROVISIONAL,
+    )
+    cost_finalized_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(quantity_kg__gt=0), name="mushroom_invoice_line_kg_positive"),
+            models.CheckConstraint(condition=models.Q(cost_basis_kg__gt=0), name="mushroom_invoice_line_basis_kg_positive"),
+        ]
+        indexes = [models.Index(fields=["invoice", "allocation"])]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Baris tagihan jamur tidak dapat diedit.")
+        if self.allocation.run.tenant_id != self.invoice.tenant_id:
+            raise ValueError("Lot harus berasal dari tenant yang sama dengan tagihan.")
+        if self.allocation.variety_id != self.variety_id:
+            raise ValueError("Jenis jamur baris tagihan harus sesuai jenis lot.")
+        if Decimal(self.cost_basis_kg) <= 0:
+            raise ValueError("Basis kg baris tagihan jamur harus lebih besar dari nol.")
+        expected_total = (self.unit_price * self.quantity_kg).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP,
+        )
+        if self.line_total != expected_total:
+            raise ValueError("Total baris tagihan harus sesuai harga per kg dikali kg.")
+        expected_unit_cost = (self.cost_basis_total / self.cost_basis_kg).quantize(
+            Decimal("0.00000001"), rounding=ROUND_HALF_UP,
+        )
+        if Decimal(self.unit_cost) != expected_unit_cost:
+            raise ValueError("Biaya per kg harus sesuai rata-rata biaya basis panen.")
+        expected_cost = (self.unit_cost * self.quantity_kg).quantize(
+            Decimal("0.0001"), rounding=ROUND_HALF_UP,
+        )
+        if self.cost_total != expected_cost:
+            raise ValueError("Total HPP baris tagihan harus sesuai biaya per kg dikali kg.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Baris tagihan jamur tidak dapat dihapus.")
+
+
+class MushroomPayment(models.Model):
+    """Pembayaran tagihan jamur; tidak boleh melebihi sisa tagihan."""
+
+    invoice = models.ForeignKey(MushroomInvoice, on_delete=models.PROTECT, related_name="payments")
+    payment_date = models.DateField(default=timezone.localdate)
+    amount = models.DecimalField(max_digits=19, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    reference = models.CharField(max_length=100, blank=True)
+    note = models.CharField(max_length=240, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["payment_date", "id"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="mushroom_payment_amount_positive"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Pembayaran jamur yang sudah dicatat tidak dapat diedit.")
+        if not self.invoice_id:
+            raise ValueError("Tagihan pembayaran tidak valid.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Pembayaran jamur tidak dapat dihapus; koreksi pembayaran belum tersedia.")
+
+
+class MushroomLateCost(models.Model):
+    """Penyesuaian HPP tagihan jamur setelah tarif fruiting final; snapshot tidak berubah."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="mushroom_late_costs")
+    invoice_line = models.ForeignKey(
+        MushroomInvoiceLine, on_delete=models.PROTECT, related_name="late_costs",
+    )
+    overhead_period = models.ForeignKey(
+        "ProductionOverheadPeriod", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="mushroom_late_costs",
+    )
+    amount = models.DecimalField(max_digits=19, decimal_places=4)
+    unit_cost_before = models.DecimalField(max_digits=27, decimal_places=8)
+    unit_cost_after = models.DecimalField(max_digits=27, decimal_places=8)
+    note = models.CharField(max_length=240, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=~models.Q(amount=0), name="mushroom_late_cost_nonzero"),
+        ]
+        indexes = [models.Index(fields=["tenant", "overhead_period"])]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Penyesuaian HPP jamur tidak dapat diedit.")
+        if self.invoice_line.invoice.tenant_id != self.tenant_id:
+            raise ValueError("Baris tagihan harus berasal dari tenant yang sama.")
+        if self.overhead_period_id and self.overhead_period.tenant_id != self.tenant_id:
+            raise ValueError("Periode overhead harus berasal dari tenant yang sama.")
+        if self.overhead_period_id and self.overhead_period.scope != ProductionOverheadPeriod.Scope.FRUITING:
+            raise ValueError("Penyesuaian HPP jamur hanya untuk periode pool fruiting.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Penyesuaian HPP jamur tidak dapat dihapus.")
+
+
+class MushroomWriteOff(models.Model):
+    """Nilai buku jamur keluar: jamur busuk atau afkir baglog akhir siklus."""
+
+    class Category(models.TextChoices):
+        SPOILED = "spoiled", "Jamur busuk"
+        BAGLOG_RETIRED = "baglog_retired", "Afkir baglog akhir siklus"
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="mushroom_write_offs")
+    allocation = models.ForeignKey(
+        InoculationAllocation, on_delete=models.PROTECT, related_name="mushroom_write_offs",
+    )
+    rack = models.ForeignKey(
+        BaglogRack, null=True, blank=True, on_delete=models.PROTECT, related_name="mushroom_write_offs",
+    )
+    write_off_date = models.DateField(default=timezone.localdate)
+    category = models.CharField(max_length=16, choices=Category.choices)
+    quantity_kg = models.DecimalField(max_digits=15, decimal_places=4, default=0)
+    quantity_baglog = models.PositiveIntegerField(default=0)
+    unit_cost = models.DecimalField(max_digits=27, decimal_places=8, default=0)
+    book_value = models.DecimalField(max_digits=19, decimal_places=4, default=0)
+    note = models.CharField(max_length=240, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-write_off_date", "-id"]
+        indexes = [models.Index(fields=["tenant", "write_off_date"])]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(book_value__gte=0), name="mushroom_write_off_value_nonnegative"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Write-off jamur tidak dapat diedit.")
+        if self.allocation.run.tenant_id != self.tenant_id:
+            raise ValueError("Lot harus berasal dari tenant yang sama.")
+        if self.rack_id and self.rack.tenant_id != self.tenant_id:
+            raise ValueError("Rak harus berasal dari tenant yang sama.")
+        if self.category == self.Category.SPOILED:
+            if self.quantity_kg <= 0:
+                raise ValueError("Jumlah kg write-off jamur busuk harus lebih besar dari nol.")
+            if self.quantity_baglog:
+                raise ValueError("Write-off jamur busuk tidak boleh memakai jumlah baglog.")
+        else:
+            if self.quantity_baglog <= 0:
+                raise ValueError("Jumlah baglog write-off harus lebih besar dari nol.")
+            if self.quantity_kg:
+                raise ValueError("Write-off afkir baglog tidak boleh memakai jumlah kg.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Write-off jamur tidak dapat dihapus.")
+
+
 class MachineUsage(models.Model):
     """Snapshot biaya mesin per dokumen produksi; tidak mengubah agregat fase sendiri."""
 

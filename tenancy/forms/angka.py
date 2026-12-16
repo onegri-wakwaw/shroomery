@@ -68,6 +68,8 @@ class AngkaDecimalField(forms.DecimalField):
     default_error_messages = {
         **forms.DecimalField.default_error_messages,
         "invalid": "Format angka tidak valid. Contoh: 1.234,5, 0.5, atau 0,5",
+        "max_digits": "Jumlah digit angka maksimal {max_digits}.",
+        "max_decimal_places": "Jumlah angka desimal maksimal {max_decimal_places}.",
     }
 
     def to_python(self, value):
