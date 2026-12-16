@@ -39,7 +39,20 @@ class TenantLoginForm(LoginThrottleMixin, AuthenticationForm):
         user = getattr(self, "user_cache", None)
         if user and has_pending_email_verification(user):
             raise forms.ValidationError("Verifikasi email pemilik terlebih dahulu sebelum masuk ke workspace.")
+        if user and self._is_portal_only_account(user):
+            raise forms.ValidationError(
+                "Akun ini adalah akun Portal Pelanggan. Masuk melalui portal pelanggan."
+            )
         return cleaned
+
+    @staticmethod
+    def _is_portal_only_account(user):
+        """Akun portal tanpa keanggotaan tenant tidak boleh masuk ke workspace."""
+        from ..domain.portal.accounts import is_staff_user, portal_account_for_user
+
+        if is_staff_user(user):
+            return False
+        return portal_account_for_user(user) is not None
 
 
 class TenantPasswordChangeForm(PasswordChangeForm):

@@ -1,0 +1,26 @@
+{% extends 'portal/base.html' %}
+{% block title %}Masuk · Portal Pelanggan Miselium{% endblock %}
+{% block guest_content %}
+<main class="guest-auth-page relative grid min-h-screen place-items-center px-4 pb-10 pt-24">
+  {% include 'tenancy/partials/public_auth_nav.html' %}
+  <section class="guest-auth-card w-full max-w-md rounded-[1.75rem] p-7 sm:p-8">
+    <div class="mb-7">
+      <p class="text-[10px] font-extrabold uppercase tracking-[.22em] text-primary">Portal pelanggan</p>
+      <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-fg">Masuk ke portal</h1>
+      <p class="mt-2 text-sm leading-6 text-fg-muted">Gunakan email dan kata sandi akun pelanggan Anda.</p>
+    </div>
+    {% if form.non_field_errors %}<div class="mb-4 rounded-xl border border-rose-400/30 bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-200" role="alert">{{ form.non_field_errors.0 }}</div>{% endif %}
+    <form method="post" class="space-y-4">
+      {% csrf_token %}
+      <div><label for="id_username" class="mb-1.5 block text-xs font-semibold text-fg">Email</label><input id="id_username" name="username" autocomplete="username" required class="form-field" autofocus></div>
+      <div><label for="id_password" class="mb-1.5 block text-xs font-semibold text-fg">Kata sandi</label><input id="id_password" type="password" name="password" autocomplete="current-password" required class="form-field"></div>
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="btn-primary mt-2 w-full justify-center py-3">Masuk</button>
+    </form>
+    <div class="mt-6 border-t pt-5 text-center text-xs">
+      <p>Belum punya akun? <a class="font-semibold text-primary hover:underline" href="{% url 'portal-register' %}">Daftar akun pelanggan</a></p>
+      <p class="mt-3 text-fg-muted"><a class="font-semibold text-primary hover:underline" href="{% url 'password-reset' %}">Lupa kata sandi?</a></p>
+    </div>
+  </section>
+</main>
+{% endblock %}

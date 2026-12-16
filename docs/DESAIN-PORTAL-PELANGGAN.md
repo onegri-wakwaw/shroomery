@@ -4,6 +4,11 @@ Status: **DRAF — menunggu review owner.** Q1–Q5 sudah dikonfirmasi owner pad
 2026-12-16 (lihat §0). Q6–Q14 memakai rekomendasi default dokumen ini dan dapat
 ditolak saat review implementasi. Rencana implementasi: PR-1 s.d. PR-3 (§10).
 
+Status implementasi: **PR-1 selesai** (akun portal + persetujuan akses tenant
++ fitur `portal-customer` + halaman tenant "Portal Pelanggan", 34 tes).
+PR-2 (notifikasi panen + stok + pembelian portal) dan PR-3 (bukti transfer +
+COD + histori transaksi) menyusul.
+
 Dokumen terkait:
 
 - [DESAIN-PENJUALAN-JAMUR-SEGAR.md](DESAIN-PENJUALAN-JAMUR-SEGAR.md) — panen,
@@ -387,6 +392,15 @@ produksi harus menyalakan berkas lewat reverse proxy (dokumentasi STATUS).
 | PR-1 | `PortalAccount`, `PortalTenantAccess`, feature `portal-customer` (Premium) + `route_map`, halaman publik portal (daftar/login/keluar), pemilih tenant + permintaan akses, halaman tenant "Portal Pelanggan" (permintaan & pelanggan portal), guard akun staf vs portal, tes isolasi | Pelanggan bisa mendaftar, meminta akses, dan disetujui tenant |
 | PR-2 | `PortalNotification` + notifikasi panen otomatis saat `create_harvest`, halaman stok per jenis + pembelian portal (alokasi FIFO, snapshot harga/HPP, tagihan, jurnal draft), notifikasi tagihan, tes angka hitung tangan | Pelanggan melihat panen dan bisa membeli |
 | PR-3 | `MushroomPaymentProof` + unggah bukti transfer (MEDIA_ROOT), verifikasi/penolakan tenant, COD, riwayat transaksi portal, polish UI + dokumentasi | Pembayaran tuntas dan histori transaksi |
+
+Status: PR-1 **sudah dikirim** — akun portal, persetujuan akses tenant, fitur
+`portal-customer` (Premium), dan halaman tenant `/portal-pelanggan/`. PR-2 dan
+PR-3 belum dikerjakan.
+
+Keterbatasan PR-1 yang diketahui: belum ada halaman "ubah kata sandi" khusus
+portal (pelanggan memakai alur "Lupa kata sandi?" di halaman masuk portal),
+belum ada notifikasi dalam aplikasi, dan belum ada pembelian maupun tagihan
+portal.
 
 Setiap PR: suite hijau (PostgreSQL lokal + PostgreSQL CI), `makemigrations
 --check` bersih, drift build CSS bersih, dan `docs/STATUS.md` diperbarui.

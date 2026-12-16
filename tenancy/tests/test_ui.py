@@ -26,12 +26,14 @@ class UiAndFormattingTests(_TenantApplicationTestCase):
         self.assertContains(landing, "landing-page")
 
         base = (Path(__file__).resolve().parents[1] / "templates/tenancy/base.html").read_text()
+        sprite = (Path(__file__).resolve().parents[1] / "templates/tenancy/partials/icon_sprite.html").read_text()
         css = (Path(__file__).resolve().parents[1] / "static/tenancy/input.css").read_text()
         self.assertIn("if (theme !== 'light') document.documentElement.classList.add('dark')", base)
         self.assertIn("--violet: 123 104 255", css)
         self.assertIn(".guest-auth-page", css)
         self.assertIn(".guest-auth-card", css)
-        self.assertIn('id="icon-mushroom"', base)
+        self.assertIn("{% include 'tenancy/partials/icon_sprite.html' %}", base)
+        self.assertIn('id="icon-mushroom"', sprite)
 
     def test_light_and_dark_theme_tokens_keep_text_and_form_fields_distinct(self):
         from pathlib import Path
@@ -108,6 +110,15 @@ class UiAndFormattingTests(_TenantApplicationTestCase):
         self.assertEqual(angka_ringkas("teks bebas"), "teks bebas")
         self.assertEqual(rupiah("teks bebas"), "teks bebas")
         self.assertEqual(angka_ringkas(Decimal("-1234.5000")), "-1.234,5")
+
+    def test_number_format_filter_is_idempotent_for_grouped_numbers(self):
+        """Filter dua kali tidak boleh mengubah 1.234 menjadi 1,234."""
+        for value in (Decimal("1000"), Decimal("1234"), Decimal("1234567")):
+            with self.subTest(value=value):
+                sekali = angka_ringkas(value)
+                self.assertEqual(angka_ringkas(sekali), sekali)
+        self.assertEqual(angka_ringkas(angka_ringkas(Decimal("1234"))), "1.234")
+        self.assertEqual(angka_ringkas("0.500"), "0,5")
 
     def test_angka_input_currency_preset_keeps_two_decimals(self):
         from ..forms.angka import ANGKA_PRESETS, AngkaInput

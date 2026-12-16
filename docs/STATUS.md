@@ -8,13 +8,35 @@ aturan dan keputusan di [CATATAN-INDUK.md](CATATAN-INDUK.md).
 ```bash
 docker compose up -d db # PostgreSQL lokal, tunggu healthy
 python -m pytest                                # 30 tes core, < 1 detik
-DJANGO_FAST_HASHER=1 python manage.py test # 473 tes
+DJANGO_FAST_HASHER=1 python manage.py test # 507 tes
 ```
 
 `DJANGO_FAST_HASHER=1` hanya mempercepat hash kata sandi saat tes. Tanpa env
 itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 
 ## Hasil verifikasi 2026-12-16
+
+- **Portal Pelanggan PR-1 — akun pelanggan + persetujuan akses tenant**:
+  model baru `PortalAccount` (satu akun global per pelanggan: Django `User` +
+  profil `Customer`) dan `PortalTenantAccess` (status `pending` → `approved` /
+  `rejected` / `revoked`) plus migrasi `tenancy/0060`. Pelanggan mendaftar
+  sendiri di `/portal/register/`, masuk di `/portal/login/`, lalu memilih
+  tenant yang ingin dipakai — akses **tidak otomatis aktif** dan wajib
+  disetujui tenant (keputusan owner 2026-12-16). Halaman tenant
+  `/portal-pelanggan/` (fitur baru `portal-customer`, paket **Premium**)
+  memakai tab aksesibel (Menunggu / Akses aktif / Nonaktif) untuk menyetujui,
+  menolak, mencabut, dan mengaktifkan kembali akses; setiap perubahan tercatat
+  otomatis di `TenantAuditLog`. Pemisahan akun ditegakkan di level form:
+  akun portal ditolak di login staf dan akun staf ditolak di login portal;
+  akun portal juga tidak memperoleh `request.tenant` sehingga `/workspace/`
+  membalas 403. Sprite ikon dipisah ke partial
+  `tenancy/partials/icon_sprite.html` supaya kerangka portal memakai ikon yang
+  sama. 34 tes baru (pendaftaran, pemisahan akun, permintaan akses,
+  persetujuan/penolakan/cabut/aktifkan kembali, jejak audit, isolasi lintas
+  tenant dan antar-pelanggan, gating fitur, menu sidebar). Bonus: filter
+  `angka_ringkas` sekarang **idempoten** — angka yang sudah memakai titik
+  ribuan (mis. `1.234`) tidak lagi rusak menjadi `1,234` ketika difilter dua
+  kali (bug lama pada kartu metrik Panen dan Jamur Segar).
 
 - **Portal Pelanggan — draf desain + keputusan owner** (PR dokumentasi, belum
   ada kode): dokumen baru `docs/DESAIN-PORTAL-PELANGGAN.md`. Owner menetapkan
@@ -290,7 +312,9 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 ## Langkah terdekat
 
 1. Modul Jamur Segar selesai (PR-1 panen, PR-2 penjualan, PR-3 rekap
-   bulanan + polish navigasi). Berikutnya: Portal Pelanggan.
+   bulanan + polish navigasi). Berikutnya: Portal Pelanggan (PR-1 akun +
+   persetujuan tenant, PR-2 notifikasi panen + pembelian, PR-3 pembayaran +
+   histori).
 2. Keuangan lanjutan: jurnal late cost penjualan dan jurnal true-up
    fruiting, lalu dokumen sumber upah, register aset, dan penyusutan.
 3. Fase 3: penilaian persediaan/WIP kumbung. Alur pembelian sudah selesai

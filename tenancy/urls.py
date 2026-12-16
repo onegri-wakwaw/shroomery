@@ -1,7 +1,7 @@
 from django.urls import path
 from . import views
 from .view_modules import audit as audit_views
-from .view_modules import baglog as baglog_views, baglog_sales as baglog_sales_views, customers as customer_views, machines as machine_views, materials as material_views, mushroom_sales as mushroom_sales_views, platform as platform_views, production as production_views, reports as report_views, settings as settings_views
+from .view_modules import baglog as baglog_views, baglog_sales as baglog_sales_views, customers as customer_views, machines as machine_views, materials as material_views, mushroom_sales as mushroom_sales_views, platform as platform_views, portal as portal_views, portal_management as portal_management_views, production as production_views, reports as report_views, settings as settings_views
 
 urlpatterns = [
     path("register/", platform_views.register_tenant, name="register-tenant"),
@@ -10,6 +10,12 @@ urlpatterns = [
     path("registration/status/", platform_views.registration_status, name="registration-status"),
     path("search/", views.global_search, name="global-search"),
     path("", views.home, name="home"),
+    path("portal/", portal_views.portal_landing, name="portal-landing"),
+    path("portal/register/", portal_views.portal_register, name="portal-register"),
+    path("portal/login/", portal_views.portal_login, name="portal-login"),
+    path("portal/logout/", portal_views.portal_logout, name="portal-logout"),
+    path("portal/tenant/pilih/", portal_views.portal_tenant_picker, name="portal-tenant-picker"),
+    path("portal/beranda/", portal_views.portal_home, name="portal-home"),
     path("workspace/", views.dashboard, name="dashboard"),
     path("settings/production-setup/", settings_views.production_setup, name="production-setup"),
     path("settings/varieties/", settings_views.production_setup, name="variety-settings"),
@@ -33,6 +39,7 @@ urlpatterns = [
     path("settings/users/<int:membership_id>/", settings_views.member_update, name="member-update"),
     path("tenant/select/", settings_views.select_tenant, name="select-tenant"),
     path("customers/", customer_views.customer_list, name="customer-list"),
+    path("portal-pelanggan/", portal_management_views.portal_management, name="portal-management"),
     path("settings/machines/", machine_views.machine_costing, name="machine-costing"),
     path("production/baglog/mixing/", production_views.mixing_home, name="mixing-home"),
     path("production/baglog/logging/", production_views.logging_home, name="logging-home"),

@@ -46,3 +46,14 @@ def invalidate_nav_cache(user_id, tenant_id):
     """Invalidate nav_features cache for a user/tenant pair."""
     cache_key = f"nav_features:{user_id}:{tenant_id}"
     cache.delete(cache_key)
+
+
+def invalidate_tenant_nav_cache(tenant):
+    """Hapus cache menu sidebar untuk seluruh anggota tenant.
+
+    Dipakai saat paket langganan atau add-on tenant berubah supaya menu
+    (mis. Portal Pelanggan) langsung mengikuti entitlement terbaru.
+    """
+    user_ids = Membership.objects.filter(tenant=tenant).values_list("user_id", flat=True)
+    for user_id in user_ids:
+        invalidate_nav_cache(user_id, tenant.pk)

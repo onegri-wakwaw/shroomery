@@ -23,7 +23,7 @@ from ..domain.tenants.purge import TenantPurgeBlocked, purge_tenant_graph, tenan
 from ..forms import FeatureForm, PlanForm, RegistrationForm, TenantForm, TenantPurgeForm, TenantReviewForm
 from ..models import Feature, Membership, Plan, Subscription, Tenant, TenantAuditLog, TenantFeatureAddon, TenantPurgeLog
 from ..security import hit_rate_limit, rate_limit_entries
-from ..services import models_q_addon_expiry
+from ..services import invalidate_tenant_nav_cache, models_q_addon_expiry
 from .common import initialize_material_phases, initialize_material_uses, initialize_tenant_units, paginate
 
 
@@ -511,6 +511,7 @@ def tenant_features(request, tenant_id):
             tenant=tenant, feature=feature,
             defaults={"is_enabled": enabled, "starts_at": timezone.now()},
         )
+        invalidate_tenant_nav_cache(tenant)
         messages.success(request, f"Add-on {feature.name} {'diaktifkan' if enabled else 'dinonaktifkan'} untuk {tenant.name}.")
         return redirect("tenant-features", tenant_id=tenant.id)
     subscription = tenant.current_subscription
@@ -542,5 +543,6 @@ def subscription_update(request, tenant_id):
         return redirect("tenant-admin")
     Subscription.objects.filter(tenant=tenant, status__in=[Subscription.Status.ACTIVE, Subscription.Status.TRIALING, Subscription.Status.PAST_DUE]).update(status=Subscription.Status.CANCELLED)
     Subscription.objects.create(tenant=tenant, plan=plan, status=status)
+    invalidate_tenant_nav_cache(tenant)
     messages.success(request, f"Paket {tenant.name} diperbarui ke {plan.name}.")
     return redirect("tenant-admin")
