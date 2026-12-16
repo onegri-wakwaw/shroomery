@@ -64,7 +64,10 @@ hitung manual; tes memakai angka hitung tangan.
 - [x] PostgreSQL sebagai database pengembangan/produksi: `compose.yaml`,
   `psycopg`, dan CI menjalankan suite di PostgreSQL.
 - Tes konkurensi dengan row lock nyata.
-- Backup harian + uji restore, monitoring error, logging terpusat.
+- Backup harian + uji restore — terblokir keputusan hosting (lihat tabel
+  keputusan); wajib sebelum data tenant nyata masuk.
+- Monitoring error + logging terpusat — logging dasar sudah ada (konsol +
+  `logs/error.log` berotasi); pemilihan penyedia monitoring masih terbuka.
 - Penegakan paket di semua rute (feature gating) dan SMTP untuk email.
 
 **Kriteria keluar:** restore teruji; beberapa pengguna bisa menulis bersamaan;

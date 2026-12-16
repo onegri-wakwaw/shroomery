@@ -56,16 +56,25 @@ def _ledger_ready(tenant):
 
 
 def _floor_date_to_ledger(tenant, date_value):
-    """Batasi tanggal jurnal agar tidak sebelum mulai buku besar tenant.
-
-    Dokumen sumber yang lebih lama dari ledger (mis. mesin yang baru
-    didaftarkan setelah keuangan aktif) diakui pada tanggal paling awal
-    ledger; tanggal dokumen aslinya tetap tersimpan di catatan sumbernya.
-    """
+    """Batasi tanggal jurnal agar tidak sebelum mulai buku besar tenant."""
     setting = FinanceSetting.objects.filter(tenant=tenant).first()
     if setting is None or setting.finance_start_date is None:
         return date_value
     return max(date_value, setting.finance_start_date)
+
+
+def _ledger_date_with_note(tenant, date_value):
+    """Clamp tanggal dokumen ke tanggal paling awal ledger + catatan bila clamp.
+
+    Dokumen sumber yang lebih lama dari ledger (mis. pembelian/sales yang
+    mundurnya sebelum keuangan aktif, atau mesin yang baru didaftarkan)
+    diakui pada tanggal paling awal ledger; tanggal dokumen aslinya tetap
+    tersimpan di catatan sumbernya, dan deskripsi jurnal menambahkan
+    keterangan pengakuan pada tanggal ledger.
+    """
+    floored = _floor_date_to_ledger(tenant, date_value)
+    note = "" if floored == date_value else " (diakui saat mulai buku besar)"
+    return floored, note
 
 
 def _ledger_gate(tenant, user=None):
@@ -134,6 +143,8 @@ def post_material_receipt(
     if amount <= 0:
         return None
 
+    date_value, recognized_note = _ledger_date_with_note(tenant, date_value)
+
     try:
         inventory = mapping_account(tenant, "RAW_MATERIAL_INVENTORY", date_value)
         credit_account = mapping_account(tenant, credit_key, date_value)
@@ -142,7 +153,7 @@ def post_material_receipt(
         return create_journal(
             tenant=tenant,
             date_value=date_value,
-            description=f"Pembelian bahan {reference or '#' + str(purchase_id)}",
+            description=f"Pembelian bahan {reference or '#' + str(purchase_id)}{recognized_note}"[:255],
             lines=[
                 {"account": inventory, "debit": amount, "memo": "Persediaan bahan"},
                 {"account": credit_account, "credit": amount, "memo": memo_credit},
@@ -188,11 +199,13 @@ def post_material_opening(
     if amount <= 0:
         return None
 
+    date_value, recognized_note = _ledger_date_with_note(tenant, date_value)
+
     try:
         inventory = mapping_account(tenant, "RAW_MATERIAL_INVENTORY", date_value)
         equity = mapping_account(tenant, "OPENING_BALANCE_EQUITY", date_value)
         status = JournalEntry.Status.POSTED if _is_owner(tenant, user) else JournalEntry.Status.DRAFT
-        description = f"Saldo awal bahan {material_name}"
+        description = f"Saldo awal bahan {material_name}{recognized_note}"
         if note:
             description = f"{description} — {note}"[:255]
         return create_journal(
@@ -247,9 +260,7 @@ def post_machine_acquisition(
 
     # Mesin lama boleh didaftarkan setelah buku besar mulai; jurnal diakui
     # pada tanggal ledger paling awal, tanggal aslinya tetap di catatan mesin.
-    ledger_date = _floor_date_to_ledger(tenant, date_value)
-    recognized_note = "" if ledger_date == date_value else " (diakui saat mulai buku besar)"
-    date_value = ledger_date
+    date_value, recognized_note = _ledger_date_with_note(tenant, date_value)
 
     try:
         equipment = mapping_account(tenant, "PRODUCTION_EQUIPMENT", date_value)
@@ -301,6 +312,8 @@ def post_purchase_payment(
     if amount <= 0:
         return None
 
+    date_value, recognized_note = _ledger_date_with_note(tenant, date_value)
+
     try:
         payable = mapping_account(tenant, "AP", date_value)
         cash = mapping_account(tenant, "CASH", date_value)
@@ -308,7 +321,7 @@ def post_purchase_payment(
         return create_journal(
             tenant=tenant,
             date_value=date_value,
-            description=f"Pembayaran pembelian {reference or '#' + str(purchase_id)}",
+            description=f"Pembayaran pembelian {reference or '#' + str(purchase_id)}{recognized_note}"[:255],
             lines=[
                 {"account": payable, "debit": amount, "memo": "Pelunasan utang usaha"},
                 {"account": cash, "credit": amount, "memo": "Pembayaran pembelian"},
@@ -350,11 +363,13 @@ def post_material_consumption(
     if amount <= 0:
         return None
 
+    date_value, recognized_note = _ledger_date_with_note(tenant, date_value)
+
     try:
         wip = mapping_account(tenant, "WIP_BAGLOG", date_value)
         inventory = mapping_account(tenant, "RAW_MATERIAL_INVENTORY", date_value)
         status = JournalEntry.Status.POSTED if _is_owner(tenant, user) else JournalEntry.Status.DRAFT
-        description = note or f"Pemakaian bahan #{movement_id}"
+        description = ((note or f"Pemakaian bahan #{movement_id}") + recognized_note)[:255]
         return create_journal(
             tenant=tenant,
             date_value=date_value,
@@ -403,6 +418,8 @@ def post_baglog_transfer(
     if quantity <= 0 or remaining_quantity <= 0:
         return None
 
+    date_value, recognized_note = _ledger_date_with_note(tenant, date_value)
+
     drafts = JournalEntry.objects.filter(
         tenant=tenant,
         status=JournalEntry.Status.DRAFT,
@@ -432,7 +449,7 @@ def post_baglog_transfer(
         if amount <= 0:
             return None
         status = JournalEntry.Status.POSTED if _is_owner(tenant, user) else JournalEntry.Status.DRAFT
-        description = note or f"Transfer baglog #{transfer_id}"
+        description = ((note or f"Transfer baglog #{transfer_id}") + recognized_note)[:255]
         return create_journal(
             tenant=tenant,
             date_value=date_value,

@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -178,6 +179,16 @@ class PurchaseFinanceIntegrationTests(TestCase):
         self.assertEqual(lines["1100"].credit, Decimal("1000.00"))
         material.balance.refresh_from_db()
         self.assertEqual(material.balance.on_hand, Decimal("2"))
+
+    def test_receipt_backdated_before_ledger_start_is_recognized_at_ledger_start(self):
+        purchase = self._draft(payment_type="cash")
+        journal = post_material_receipt(
+            tenant=self.tenant, purchase_id=purchase.pk, reference="TRF-LAMA",
+            date_value=self.today - timedelta(days=1), total=Decimal("10000"),
+            payment_type="cash", user=self.owner,
+        )
+        self.assertEqual(journal.date, self.today)
+        self.assertIn("diakui saat mulai buku besar", journal.description)
 
     def test_closed_period_rolls_back_receipt_and_stock(self):
         purchase = self._draft(payment_type="cash")

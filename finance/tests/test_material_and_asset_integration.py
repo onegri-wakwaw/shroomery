@@ -156,6 +156,23 @@ class MaterialAndMachineJournalTests(_TenantApplicationTestCase):
         self.assertEqual(lines["1500"].debit, Decimal("12000000.00"))
         self.assertEqual(lines["2100"].credit, Decimal("12000000.00"))
 
+    def test_machine_acquisition_backdated_before_ledger_start_is_recognized_at_ledger_start(self):
+        from datetime import timedelta
+
+        self.client.force_login(self.owner)
+        backdated = self.today - timedelta(days=1)
+        response = self.client.post("/settings/machines/", self._machine_form_data(
+            name="Mixer Mundur", acquisition_date=backdated.isoformat(),
+        ))
+        self.assertEqual(response.status_code, 302)
+        machine = ProductionMachine.objects.get(tenant=self.tenant, name="Mixer Mundur")
+        self.assertEqual(machine.acquisition_date, backdated)
+        entry = JournalEntry.objects.get(
+            tenant=self.tenant, source_key=f"machine_acquisition:{machine.pk}",
+        )
+        self.assertEqual(entry.date, self.today)
+        self.assertIn("diakui saat mulai buku besar", entry.description)
+
     def test_machine_acquisition_rolls_back_when_period_is_closed(self):
         close_period(get_open_period(self.tenant, self.today), user=self.owner)
         self.client.force_login(self.owner)
