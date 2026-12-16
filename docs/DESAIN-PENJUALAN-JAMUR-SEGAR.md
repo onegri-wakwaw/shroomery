@@ -1,8 +1,9 @@
 # Desain Panen dan Penjualan Jamur Segar — Miselium / Shroomery
 
-Status: **DRAFT untuk review owner — 2026-12-16.** Belum ada kode yang
-ditulis dari dokumen ini sampai poin 11 (keputusan terbuka) disetujui atau
-disesuaikan.
+Status: **DISETUJUI OWNER 2026-12-16.** Q1 (mekanisme A), Q2 (ber-flush,
+diafkir bertahap), Q3 (M1 biaya produk), dan Q9 (tagihan langsung)
+dikonfirmasi owner. Q4–Q8 dan Q10 memakai rekomendasi default dokumen dan
+dapat ditolak saat review implementasi. Implementasi: PR-1 s.d. PR-3 (§10).
 
 Dokumen terkait:
 
@@ -15,16 +16,16 @@ Dokumen terkait:
 
 ## 0. Ringkasan keputusan
 
-| Topik | Status | Usulan |
+| Topik | Status | Keputusan |
 |---|---|---|
-| Mekanisme biaya baglog per panen | [TERBUKA] Q1 | Opsi A — basis afkir (sesuai rumus §8.3) |
-| Satu baglog boleh panen berulang (flush)? | [TERBUKA] Q2 | Ya; afkir dicatat saat baglog pensiun |
-| GL biaya fruiting per kg | [TERBUKA] Q3 | M1 — biaya produk (kapitalisasi ke 1330) |
-| Alur penjualan jamur v1 | [SARAN] | Tagihan langsung (tanpa pesanan/reservasi) |
-| Sumber harga jual | [TERBUKA] Q4 | Daftar harga per jenis (+opsional per pelanggan), override di tagihan |
-| Akun persediaan jamur | [TERBUKA] Q5 | Pakai 1330 (rename + backfill) |
-| Write-off busuk/afkir | [SARAN] | 6180 Beban Lain-lain |
-| Paket fitur | [TERBUKA] Q6 | BASIC + PRO (fitur anak `mushroom-sales` di bawah `sales`) |
+| Mekanisme biaya baglog per panen | [KEPUTUSAN] Q1 | Opsi A — basis afkir (sesuai rumus §8.3) |
+| Satu baglog boleh panen berulang (flush)? | [KEPUTUSAN] Q2 | Ya, ber-flush; afkir dicatat bertahap saat baglog pensiun |
+| GL biaya fruiting per kg | [KEPUTUSAN] Q3 | M1 — biaya produk (kapitalisasi ke 1330) |
+| Alur penjualan jamur v1 | [KEPUTUSAN] Q9 | Tagihan langsung (tanpa pesanan/reservasi) |
+| Sumber harga jual | [DEFAULT] Q4 | Daftar harga per jenis (+opsional per pelanggan), override di tagihan |
+| Akun persediaan jamur | [DEFAULT] Q5 | Pakai 1330 (rename + backfill) |
+| Write-off busuk/afkir | [DEFAULT] Q7 | 6180 Beban Lain-lain |
+| Paket fitur | [DEFAULT] Q6 | BASIC + PRO (fitur anak `mushroom-sales` di bawah `sales`) |
 | Jurnal late cost (baglog & jamur) | Di luar cakupan | Mengikuti keputusan terpisah DESAIN-KEUANGAN §8 |
 
 ## 1. Tujuan dan ruang lingkup
@@ -112,7 +113,7 @@ Gap:
 
 ## 4. Mekanisme biaya panen [inti]
 
-### 4.1 Dari mana biaya baglog per panen — [TERBUKA] Q1
+### 4.1 Dari mana biaya baglog per panen — [KEPUTUSAN] Q1: opsi A
 
 Tiga opsi konsisten dengan data yang ada:
 
@@ -122,9 +123,10 @@ Tiga opsi konsisten dengan data yang ada:
 | B. Yield harapan per jenis | Parameter `expected_kg_per_baglog` per varietas; biaya baglog per kg = `HPP per baglog / expected_kg`; tiap panen mengonversi `kg × tarif` dan mengafkir baglog hanya saat habis期望. | Margin per panen lebih halus. | Butuh estimasi per varietas (beban owner); estimasi salah = biaya menyimpang; lebih banyak parameter. |
 | C. Write-off akhir siklus | Biaya baglog tidak dialokasikan per panen; seluruh nilai buku lot dibebankan saat lot diakhiri (afkir massal) atau prorata ke panen bulan penutupan. | Paling sederhana secara eksekusi. | Margin per panen/mesin tidak bermakna selama siklus; lonjakan COGS di akhir. |
 
-**Rekomendasi: A untuk v1.** Catatan distorsi diterima karena tujuan v1 adalah
-buku yang benar totalnya (total COGS = total nilai baglog yang pensiun +
-overhead fruiting), bukan margin mulus per panen. Migrasi ke B nanti mungkin
+**Keputusan owner 2026-12-16: A untuk v1** (Q2 dikonfirmasi: satu baglog
+ber-flush dan diafkir bertahap). Catatan distorsi diterima karena tujuan v1
+adalah buku yang benar totalnya (total COGS = total nilai baglog yang pensiun
++ overhead fruiting), bukan margin mulus per panen. Migrasi ke B nanti mungkin
 tanpa mengubah data (B memakai snapshot yang sama + parameter tambahan).
 
 Apa pun opsi yang dipilih, **kg panen selalu dicatat per panen** (untuk
@@ -280,7 +282,7 @@ akhir siklus tanpa panen) + jurnal §6.
   "sales")` di `seed_catalog` (anak dari `sales`); [TERBUKA] Q6 paket —
   rekomendasi BASIC + PRO (Premium otomatis semua).
 
-## 6. Posting dan akun (usulan GL, opsi M1 — [TERBUKA] Q3)
+## 6. Posting dan akun (GL opsi M1 — [KEPUTUSAN] Q3)
 
 | Peristiwa | Debit | Kredit | Catatan |
 |---|---|---|---|
@@ -307,7 +309,7 @@ GL tidak sama dengan margin manajerial (§8.4) dan membiarkan 1340 menganggur.
 Ketegangan §12.3 dibaca sebagai: bahan fruiting **tidak menambah stok bahan**
 (tetap benar di M1 — pembelian tidak masuk persediaan material; nilai fruiting
 baru masuk pembukuan lewat alokasi panen ke kg yang sudah dipetik).
-[TERBUKA] Q3 — owner mengonfirmasi M1 atau memilih M2.
+**Keputusan owner 2026-12-16: M1** (Q3).
 
 **Catatan arus kas pool (dependensi jujur):** item pool (sewa, listrik, upah
 fruiting) hari ini belum memiliki jurnal pengakuan beban kas di GL — pool
@@ -386,20 +388,23 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
 
 Setiap PR: suite hijau (SQLite lokal + PostgreSQL CI), STATUS.md diperbarui.
 
-## 11. Keputusan terbuka untuk owner
+## 11. Keputusan owner (2026-12-16)
 
-| # | Pertanyaan | Rekomendasi |
+Dikonfirmasi owner: Q1, Q2, Q3, Q9. Sisanya memakai rekomendasi default dan
+dapat ditolak saat review implementasi.
+
+| # | Pertanyaan | Status |
 |---|---|---|
-| Q1 | Mekanisme biaya baglog per panen: A (basis afkir), B (yield harapan per jenis), atau C (write-off akhir siklus)? | **A** untuk v1 (§4.1) |
-| Q2 | Dalam operasi owner, satu baglog memanen berulang (ber flush) lalu diafkir, atau satu baglog = satu kali panen? | Jawabannya mengunci Q1; asumsi dokumen: **berflush, diafkir bertahap** |
-| Q3 | GL: M1 (overhead fruiting = biaya produk, via 1340→1330→5200) atau M2 (beban periode)? | **M1** (§6) |
-| Q4 | Sumber harga jual: daftar harga per jenis (+per pelanggan) + override tagihan? | **Ya** (§4.5) |
-| Q5 | Rename akun 1330 "WIP Kumbung" → "Persediaan Jamur Segar" + backfill nama? | **Ya** (§5.7) |
-| Q6 | Paket: `mushroom-sales` di BASIC + PRO? | **Ya** (§5.7) |
-| Q7 | Write-off memakai 6180 Beban Lain-lain (tanpa akun baru)? | **Ya** (§6) |
-| Q8 | Panen wajib menaut rak (ledger konsisten) atau boleh kosong? | **Wajib rak** (§5.1) |
-| Q9 | Tagihan jamur v1 tanpa alur pesanan/reservasi (tagihan langsung)? | **Ya** (§1.2) |
-| Q10 | Presisi kg: 4 desimal (gram) mengikuti material? | **Ya** |
+| Q1 | Mekanisme biaya baglog per panen: A (basis afkir), B (yield harapan per jenis), atau C (write-off akhir siklus)? | **A [KEPUTUSAN]** (§4.1) |
+| Q2 | Satu baglog memanen berulang (ber-flush) lalu diafkir, atau satu baglog = satu kali panen? | **Ber-flush, diafkir bertahap [KEPUTUSAN]** |
+| Q3 | GL: M1 (overhead fruiting = biaya produk, via 1340→1330→5200) atau M2 (beban periode)? | **M1 [KEPUTUSAN]** (§6) |
+| Q4 | Sumber harga jual: daftar harga per jenis (+per pelanggan) + override tagihan? | **Ya [DEFAULT]** (§4.5) |
+| Q5 | Rename akun 1330 "WIP Kumbung" → "Persediaan Jamur Segar" + backfill nama? | **Ya [DEFAULT]** (§5.7) |
+| Q6 | Paket: `mushroom-sales` di BASIC + PRO? | **Ya [DEFAULT]** (§5.7) |
+| Q7 | Write-off memakai 6180 Beban Lain-lain (tanpa akun baru)? | **Ya [DEFAULT]** (§6) |
+| Q8 | Panen wajib menaut rak (ledger konsisten) atau boleh kosong? | **Wajib rak [DEFAULT]** (§5.1) |
+| Q9 | Tagihan jamur v1 tanpa alur pesanan/reservasi (tagihan langsung)? | **Ya [KEPUTUSAN]** (§1.2) |
+| Q10 | Presisi kg: 4 desimal (gram) mengikuti material? | **Ya [DEFAULT]** |
 
 ## 12. Referensi kode
 
