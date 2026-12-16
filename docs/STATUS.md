@@ -73,6 +73,24 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
   `requirements.lock.txt` (pip-compile), dan `pip-audit`; dependabot
   mingguan untuk pip/npm/aksi GitHub. Suite Django penuh **405 tes lulus**
   di SQLite (30 di antaranya tes core).
+- Dependabot + lockfile (PR #5–#14): bump GitHub Actions (checkout/setup-
+  node/setup-python v7), gunicorn 27.0.1 (di-smoke test: server start,
+  login 200, static 200); Tailwind v4 dan dua bump transitif dependabot
+  ditolak/di-resolve ulang karena lockfile suntingannya tidak honoring pin
+  ketat (celery mem-pin python-dateutil, firebase-admin mem-pin httpx) —
+  `requirements.lock.txt` kini hasil `pip-compile` dan CI menjaganya tetap
+  sinkron. Clamp tanggal dokumen mundur (pembelian/sales/transfer) ke
+  `finance_start_date` dengan catatan di deskripsi jurnal, menyamai mesin
+  (PR #12).
+- Build CSS beralih ke **Tailwind CSS v4** (PR #16): konfigurasi CSS-first
+  di `input.css` (`@theme`, `@source`, `@custom-variant dark`);
+  `tailwind.config.js` dihapus. Verifikasi migrasi: himpunan selector
+  app.css lama vs baru dibandingkan (tidak ada kelas terpakai yang hilang;
+  artefak scan v3 `!visible`/`!dark` memang tidak pernah dipakai), varian
+  `dark:`, `animate-metric-enter`, kelas komponen, dan arbitrary values
+  (radial-gradient/grid-cols/minmax) semuanya tergenerate; dua guard base
+  ditambahkan karena preflight v4 berbeda (kursor pointer tombol + warna
+  border default `--line`). Suite Django penuh **407 tes lulus**.
 
 ## Hasil verifikasi 2026-12-08
 

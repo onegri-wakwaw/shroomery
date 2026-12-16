@@ -6,6 +6,7 @@
     "watch:css": "tailwindcss -i ./tenancy/static/tenancy/input.css -o ./tenancy/static/tenancy/app.css --watch"
   },
   "devDependencies": {
-    "tailwindcss": "^3.4.0"
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
   }
 }

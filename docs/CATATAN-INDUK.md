@@ -205,6 +205,15 @@ transaksi, lalu memanggil `core/`.
   Arus kas dan aging ditunda sampai sumber datanya lengkap. Rincian di
   [DESAIN-KEUANGAN.md](DESAIN-KEUANGAN.md).
 
+### 2026-12-16
+
+- Build CSS beralih ke **Tailwind CSS v4** (CSS-first): konfigurasi hidup di
+  `tenancy/static/tenancy/input.css` (`@theme`, `@source`,
+  `@custom-variant dark`); `tailwind.config.js` dihapus. Palet token dan
+  slot semantik tidak berubah. Aset runtime (Alpine, Cleave-Zen, HTMX)
+  di-self-host dengan versi tersemat; Node hanya dipakai saat build, bukan
+  di server.
+
 ## 5. Domain produksi dan prinsip biaya
 
 ```text

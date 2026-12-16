@@ -1,12 +1,95 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* ===== TAILWIND CSS v4 (CSS-first) =====
+   Konfigurasi hidup di berkas ini: pemindaian sumber lewat @source, mode
+   gelap berbasis kelas .dark pada <html>, dan pemetaan warna/animasi di
+   blok @theme. tailwind.config.js tidak lagi dipakai (v4).
+   Panduan pemakaian warna: docs/ATURAN-UI-GLOBAL.md bagian 8. */
+
+/* source(none): deteksi otomatis dimatikan supaya himpunan berkas yang
+   dipindai persis @source di bawah. Tanpa ini, catatan di docs/ (yang
+   menyebut nama kelas seperti animate-metric-enter) ikut dipindai dan
+   menghasilkan utilitas hantu — build jadi tidak deterministik. */
+@import "tailwindcss" source(none);
+
+@source "../../../tenancy/templates";
+@source "../../../finance/templates";
+@source "../../../tenancy/static/tenancy/app.js";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Palet merek: nilai statis, sama seperti konfigurasi v3 sebelumnya. */
+  --color-brand-50: #f3f8f2;
+  --color-brand-100: #e5f0e3;
+  --color-brand-200: #cbdccf;
+  --color-brand-300: #a3c4a8;
+  --color-brand-400: #7ab081;
+  --color-brand-500: #63866a;
+  --color-brand-600: #4f7356;
+  --color-brand-700: #3c5b43;
+  --color-brand-800: #2e4a35;
+  --color-brand-900: #203a28;
+  --color-brand-950: #142318;
+
+  /* Palet tema: kanal RGB didefinisikan di @layer base (:root dan html.dark)
+     sehingga tema terang/gelap berganti otomatis; modifier opasitas seperti
+     bg-cream/80 ditangani v4 lewat color-mix. */
+  --color-cream: rgb(var(--cream));
+  --color-linen: rgb(var(--linen));
+  --color-shell: rgb(var(--shell));
+  --color-sand: rgb(var(--sand));
+  --color-haze: rgb(var(--haze));
+  --color-mist: rgb(var(--mist));
+  --color-ink: rgb(var(--ink));
+  --color-ink-soft: rgb(var(--ink-soft));
+  --color-ink-muted: rgb(var(--ink-muted));
+  --color-ink-faint: rgb(var(--ink-faint));
+  --color-ink-ghost: rgb(var(--ink-ghost));
+  --color-night: rgb(var(--night));
+  --color-night-soft: rgb(var(--night-soft));
+  --color-shade: rgb(var(--shade));
+  --color-forest: rgb(var(--forest));
+  --color-forest-ink: rgb(var(--forest-ink));
+  --color-forest-deep: rgb(var(--forest-deep));
+  --color-pine: rgb(var(--pine));
+  --color-moss: rgb(var(--moss));
+  --color-fern: rgb(var(--fern));
+  --color-leaf: rgb(var(--leaf));
+  --color-sage: rgb(var(--sage));
+  --color-pale: rgb(var(--pale));
+  --color-lime-soft: rgb(var(--lime-soft));
+  --color-straw: rgb(var(--straw));
+  --color-glow: rgb(var(--glow));
+  --color-porcelain: rgb(var(--porcelain));
+
+  /* Slot semantik aplikasi: nilainya dibalik otomatis oleh html.dark. */
+  --color-surface: rgb(var(--surface));
+  --color-surface-raised: rgb(var(--surface-raised));
+  --color-surface-muted: rgb(var(--surface-muted));
+  --color-line: rgb(var(--line));
+  --color-line-strong: rgb(var(--line-strong));
+  --color-fg: rgb(var(--fg));
+  --color-fg-muted: rgb(var(--fg-muted));
+  --color-fg-subtle: rgb(var(--fg-subtle));
+  --color-primary: rgb(var(--primary));
+  --color-primary-hover: rgb(var(--primary-hover));
+  --color-primary-soft: rgb(var(--primary-soft));
+  --color-primary-line: rgb(var(--primary-line));
+  --color-on-primary: rgb(var(--on-primary));
+
+  /* Animasi masuk kartu metrik (utility animate-metric-enter). */
+  --animate-metric-enter: metric-enter 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  @keyframes metric-enter {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
 
 /* ===== PALET GLOBAL =====
    Satu sumber kebenaran tema terang krem-hijau hutan dan tema gelap
    biru-hitam-ungu untuk landing, autentikasi, dan workspace. Disimpan sebagai
-   kanal RGB terpisah agar Tailwind dapat menambahkan opasitas
-   (mis. bg-cream/80) lewat pemetaan di tailwind.config.js.
+   kanal RGB terpisah agar utilitas warna Tailwind (blok @theme di atas) dan
+   CSS biasa sama-sama bisa memakainya, termasuk opasitas (bg-cream/80).
    Panduan pemakaian: docs/ATURAN-UI-GLOBAL.md bagian 8. */
 @layer base {
   :root {
@@ -669,6 +752,21 @@ html.landing-root {
 
 /* ===== BASE LAYER ===== */
 @layer base {
+  /* Preflight v4 tidak lagi memberi kursor pointer pada tombol (v3.4
+     melakukannya) dan warna border defaultnya currentColor. Keduanya
+     dikembalikan ke perilaku proyek: tombol terlihat dapat diklik dan
+     border tanpa warna eksplisit memakai kanal garis tema. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: rgb(var(--line));
+  }
+
   /* Custom scrollbar styles */
   .mp-nav-scroll::-webkit-scrollbar,
   .mp-modal::-webkit-scrollbar,

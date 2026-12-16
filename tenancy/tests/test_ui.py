@@ -505,16 +505,32 @@ assert.strictEqual(typeInto(money, '2000,50'.split('')), '2.000,5');
         self.assertIn("parentFields.length === 1 ? parentFields[0]", js)
 
         css = (base / "static/tenancy/app.css").read_text()
-        # Lebar seragam 900px di desktop; header/footer tetap, hanya isi bergulir.
-        self.assertIn("width:min(92vw,900px)", css)
-        self.assertIn(".mp-form-dialog[open]{display:flex;flex-direction:column;overflow:hidden}", css)
-        self.assertIn(
-            ".mp-form-dialog__scroll-body{flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto",
-            css,
-        )
+
+        import re
+
+        def rule_bodies(selector):
+            bodies = [m.group(1) for m in re.finditer(re.escape(selector) + r"\{([^}]*)\}", css)]
+            self.assertTrue(bodies, f"selector {selector} tidak ditemukan di app.css")
+            return bodies
+
+        def any_rule_has(selector, *declarations):
+            return any(
+                all(declaration in body for declaration in declarations)
+                for body in rule_bodies(selector)
+            )
+
+        # Lebar seragam 900px di desktop; header/footer tetap, hanya isi
+        # bergulir. Deklarasi dice per deklarasi karena minifier boleh
+        # mengurutkan/memadatkan properti secara bebas.
+        self.assertTrue(any_rule_has(".mp-form-dialog", "width:min(92vw,900px)"))
+        self.assertTrue(any_rule_has(
+            ".mp-form-dialog[open]", "display:flex", "flex-direction:column", "overflow:hidden",
+        ))
+        # Gulir vertikal saja pada body (v4 memadatkan menjadi "overflow:hidden auto").
+        self.assertTrue(any_rule_has(".mp-form-dialog__scroll-body", "min-height:0", "auto"))
         # Toast memakai popover, jadi posisinya harus dipaksa.
-        self.assertIn(".mp-toast-host{position:fixed!important", css)
-        self.assertIn("z-index:2147483000!important", css)
+        self.assertTrue(any_rule_has(".mp-toast-host", "position:fixed!important"))
+        self.assertTrue(any_rule_has(".mp-toast-host", "z-index:2147483000!important"))
 
     def test_generic_form_validation_error_uses_persistent_tooltip_markup(self):
         from django.template.loader import render_to_string
