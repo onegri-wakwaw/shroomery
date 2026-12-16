@@ -2,7 +2,7 @@
 
 from django.core.exceptions import ValidationError
 
-from .api import _error_text, _is_owner, _ledger_gate, _money
+from .api import _error_text, _is_owner, _ledger_date_with_note, _ledger_gate, _money
 from .models import JournalEntry
 from .services import create_journal, mapping_account
 
@@ -35,6 +35,8 @@ def post_baglog_invoice(
     if amount <= 0:
         return None
 
+    invoice_date, recognized_note = _ledger_date_with_note(tenant, invoice_date)
+
     try:
         receivable = mapping_account(tenant, "AR", invoice_date)
         revenue = mapping_account(tenant, "SALES_REVENUE_BAGLOG", invoice_date)
@@ -54,7 +56,7 @@ def post_baglog_invoice(
         return create_journal(
             tenant=tenant,
             date_value=invoice_date,
-            description=memo or f"Penjualan baglog {invoice_number}",
+            description=((memo or f"Penjualan baglog {invoice_number}") + recognized_note)[:255],
             lines=lines,
             entry_type=JournalEntry.EntryType.SALES,
             source_module="tenancy",
@@ -80,6 +82,8 @@ def post_baglog_payment(*, tenant, payment_id, invoice_number, payment_date, amo
     if amount <= 0:
         return None
 
+    payment_date, recognized_note = _ledger_date_with_note(tenant, payment_date)
+
     try:
         cash = mapping_account(tenant, "CASH", payment_date)
         receivable = mapping_account(tenant, "AR", payment_date)
@@ -87,7 +91,7 @@ def post_baglog_payment(*, tenant, payment_id, invoice_number, payment_date, amo
         return create_journal(
             tenant=tenant,
             date_value=payment_date,
-            description=f"Pembayaran tagihan {invoice_number}",
+            description=f"Pembayaran tagihan {invoice_number}{recognized_note}"[:255],
             lines=[
                 {"account": cash, "debit": amount, "memo": "Kas diterima"},
                 {"account": receivable, "credit": amount, "memo": "Pelunasan piutang"},
