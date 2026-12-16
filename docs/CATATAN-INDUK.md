@@ -366,6 +366,11 @@ menetapkan standar.
   laporan HPP menambahkan porsi overhead lewat Logging sumber. Tarif
   provisional dan true-up HPP sudah diimplementasikan. Keputusan: tidak ada
   reopen pada v1, koreksi dilakukan bulan berikutnya.
+- Satu bulan dapat punya dua pool overhead (`ProductionOverheadPeriod.scope`):
+  `baglog` (default, alokasi ke Logging) dan `fruiting` (alokasi per kg panen
+  jamur segar). Tutup bulan fruiting mengunci tarif per kg dan mencatat selisih
+  terhadap tarif provisional sebagai `HarvestCostAdjustment` bertanda; snapshot
+  `oh_per_kg` panen tidak ditimpa. Jurnal GL untuk true-up fruiting belum ada.
 
 ## 6. Format angka
 
@@ -545,7 +550,7 @@ Superadmin hanya bisa membuka Django Admin lewat menu bila `DJANGO_ADMIN_ENABLED
 | M1–M2 alur lot & layar produksi | selesai |
 | M3 bahan/resep/overhead | selesai, divalidasi dogfooding |
 | M4 bibit F0/F1/F2 | backend + UI selesai |
-| M5 panen/penjualan/laporan | sebagian; laporan HPP, input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, HPP penjualan baglog, dan ledger late cost selesai; jurnal late cost serta panen jamur segar belum |
+| M5 panen/penjualan/laporan | sebagian; laporan HPP, input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, HPP penjualan baglog, dan ledger late cost selesai; panen jamur segar (pool fruiting + harvest + jurnal kapitalisasi) selesai di PR-1, penjualan jamur segar belum |
 | M5b portal & pesanan | sebagian |
 | M6 siap pilot | sebagian; throttle login, verifikasi email, reset kata sandi, kebijakan admin, dan sesi idle selesai; backup/monitoring belum |
 | M5c kepegawaian, absensi, payroll | belum; desain & keputusan tercatat |

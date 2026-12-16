@@ -83,8 +83,8 @@
       {% for item in nav_features %}
         {% if item.feature.code == 'production-baglog' %}<div class="sidebar-label px-2 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[.18em] text-fg-subtle">Produksi</div>{% endif %}
         {% if item.children %}
-          <div class="nav-group" x-data="{open: {% if request.resolver_match.url_name == 'mixing-home' or request.resolver_match.url_name == 'logging-home' or request.resolver_match.url_name == 'sterilization-home' or request.resolver_match.url_name == 'inoculation-home' %}true{% else %}false{% endif %}}">
-            <button type="button" class="nav-link w-full text-left {% if request.resolver_match.url_name == 'mixing-home' or request.resolver_match.url_name == 'logging-home' or request.resolver_match.url_name == 'sterilization-home' or request.resolver_match.url_name == 'inoculation-home' %}nav-active{% endif %}" @click="open=!open" :aria-expanded="open">
+          <div class="nav-group" x-data="{open: {% if request.resolver_match.url_name == 'mixing-home' or request.resolver_match.url_name == 'logging-home' or request.resolver_match.url_name == 'sterilization-home' or request.resolver_match.url_name == 'inoculation-home' or request.resolver_match.url_name == 'harvest-home' %}true{% else %}false{% endif %}}">
+            <button type="button" class="nav-link w-full text-left {% if request.resolver_match.url_name == 'mixing-home' or request.resolver_match.url_name == 'logging-home' or request.resolver_match.url_name == 'sterilization-home' or request.resolver_match.url_name == 'inoculation-home' or request.resolver_match.url_name == 'harvest-home' %}nav-active{% endif %}" @click="open=!open" :aria-expanded="open">
               <span class="nav-icon">{% include 'tenancy/partials/icon.html' with name='boxes' %}</span><span class="sidebar-label flex-1">{{ item.feature.name }}</span><span class="nav-chevron" aria-hidden="true" :class="open ? 'rotate-180' : ''">{% include 'tenancy/partials/icon.html' with name='chevron-down' size='h-4 w-4' %}</span>
             </button>
             <div x-show="open" x-transition class="ml-5 border-l border-line pl-2">
