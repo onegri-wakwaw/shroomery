@@ -16,10 +16,10 @@
 </section>
 
 <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-  {% include 'tenancy/partials/metric.html' with label='Pendapatan bulan ini' value=monthly_metrics.revenue|rupiah detail='Total tagihan terbit bulan ini' icon='coins' %}
-  {% include 'tenancy/partials/metric.html' with label='HPP bulan ini' value=monthly_metrics.cogs|rupiah detail='HPP snapshot ditambah late cost' icon='package' %}
-  {% include 'tenancy/partials/metric.html' with label='Margin kotor' value=monthly_metrics.margin|rupiah detail='Pendapatan dikurangi HPP' icon='sparkles' %}
-  {% include 'tenancy/partials/metric.html' with label='Write-off bulan ini' value=monthly_metrics.write_off|rupiah detail='Nilai buku jamur keluar bulan ini' icon='alert' %}
+  {% include 'tenancy/partials/metric.html' with label='Pendapatan bulan terpilih' value=monthly_metrics.revenue|rupiah detail=month_label icon='coins' %}
+  {% include 'tenancy/partials/metric.html' with label='HPP bulan terpilih' value=monthly_metrics.cogs|rupiah detail='HPP snapshot ditambah late cost' icon='package' %}
+  {% include 'tenancy/partials/metric.html' with label='Margin kotor bulan terpilih' value=monthly_metrics.margin|rupiah detail='Pendapatan dikurangi HPP' icon='sparkles' %}
+  {% include 'tenancy/partials/metric.html' with label='Write-off bulan terpilih' value=monthly_metrics.write_off|rupiah detail='Nilai buku jamur keluar' icon='alert' %}
 </section>
 
 <section class="no-print mt-6 rounded-2xl border border-primary-line bg-primary-soft/70 p-4 dark:bg-primary-soft/10">
@@ -28,51 +28,40 @@
       <h2 class="text-sm font-semibold">Aksi Penjualan Jamur Segar</h2>
       <p class="mt-1 text-xs text-fg-muted">Harga dibekukan saat tagihan terbit. HPP memakai rata-rata berjalan lot saat tagihan dibuat.</p>
     </div>
-    {% if can_manage %}
-      <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn-primary" data-modal-open="mushroom-invoice-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Buat Tagihan</button>
-        <button type="button" class="btn-secondary" data-modal-open="mushroom-payment-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Catat Pembayaran</button>
-        <button type="button" class="btn-secondary" data-modal-open="mushroom-price-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Atur Harga</button>
-        <button type="button" class="btn-secondary" data-modal-open="mushroom-spoilage-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Write-off Busuk</button>
-        <button type="button" class="btn-secondary" data-modal-open="mushroom-retirement-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Afkir Baglog</button>
-      </div>
-    {% endif %}
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="get" class="flex flex-wrap items-center gap-2">
+        <label for="mushroom-month" class="text-xs font-semibold text-fg-muted">Bulan</label>
+        <input type="month" id="mushroom-month" name="month" value="{{ month_value }}" class="form-field w-auto py-2">
+        <button type="submit" class="btn-secondary">Tampilkan</button>
+        {% if month_value != current_month_value %}<a href="{% url 'mushroom-invoice' %}" class="btn-secondary">Bulan berjalan</a>{% endif %}
+      </form>
+      {% if can_manage %}
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="btn-primary" data-modal-open="mushroom-invoice-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Buat Tagihan</button>
+          <button type="button" class="btn-secondary" data-modal-open="mushroom-payment-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Catat Pembayaran</button>
+          <button type="button" class="btn-secondary" data-modal-open="mushroom-price-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Atur Harga</button>
+          <button type="button" class="btn-secondary" data-modal-open="mushroom-spoilage-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Write-off Busuk</button>
+          <button type="button" class="btn-secondary" data-modal-open="mushroom-retirement-modal">{% include 'tenancy/partials/icon.html' with name='plus' size='h-4 w-4' %} Afkir Baglog</button>
+        </div>
+      {% endif %}
+    </div>
   </div>
 </section>
 
-<section class="mt-7">
+<section class="mt-7" x-data="{activeTab: 'invoices'}">
   <div class="mb-3">
-    <h2 class="text-base font-bold">Stok Jamur per Lot</h2>
-    <p class="mt-1 text-xs text-fg-muted">Saldo = kg dipanen − kg terjual − kg busuk. Rata-rata HPP dihitung dari seluruh panen lot.</p>
+    <h2 class="text-base font-bold">Data Penjualan Jamur Segar</h2>
+    <p class="mt-1 text-xs text-fg-muted">Pilih tab untuk melihat tagihan, stok per lot, daftar harga, write-off, atau rekap bulanan.</p>
   </div>
-  <div class="table-wrap">
-    <table class="data-table">
-      <thead><tr><th>Jenis</th><th>Lot</th><th class="text-right">Dipanen</th><th class="text-right">Terjual</th><th class="text-right">Busuk</th><th class="text-right">Tersedia</th><th class="text-right">HPP rata-rata/kg</th></tr></thead>
-      <tbody>
-        {% for row in stock_rows %}
-          <tr>
-            <td>{{ row.variety.name }}</td>
-            <td class="font-medium">{{ row.allocation.lot_number|default:"—" }}</td>
-            <td class="text-right">{{ row.harvested_kg|angka_ringkas }}</td>
-            <td class="text-right">{{ row.sold_kg|angka_ringkas }}</td>
-            <td class="text-right">{{ row.spoiled_kg|angka_ringkas }}</td>
-            <td class="text-right font-semibold">{{ row.available_kg|angka_ringkas }}</td>
-            <td class="text-right">{{ row.average_cost_per_kg|rupiah }}</td>
-          </tr>
-        {% empty %}
-          <tr><td colspan="7" class="py-10 text-center text-fg-subtle">Belum ada stok jamur. Catat panen terlebih dahulu.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="border-b border-line" role="tablist" aria-label="Data penjualan jamur segar">
+    <button id="mushroom-invoices-tab" class="tab-button" type="button" role="tab" aria-controls="mushroom-invoices-panel" :aria-selected="activeTab === 'invoices'" :tabindex="activeTab === 'invoices' ? 0 : -1" @click="activeTab = 'invoices'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Tagihan <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ invoices|length|angka_ringkas }}</span></button>
+    <button id="mushroom-stock-tab" class="tab-button" type="button" role="tab" aria-controls="mushroom-stock-panel" :aria-selected="activeTab === 'stock'" :tabindex="activeTab === 'stock' ? 0 : -1" @click="activeTab = 'stock'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Stok per Lot <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ stock_rows|length|angka_ringkas }}</span></button>
+    <button id="mushroom-prices-tab" class="tab-button" type="button" role="tab" aria-controls="mushroom-prices-panel" :aria-selected="activeTab === 'prices'" :tabindex="activeTab === 'prices' ? 0 : -1" @click="activeTab = 'prices'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Harga <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ prices|length|angka_ringkas }}</span></button>
+    <button id="mushroom-writeoffs-tab" class="tab-button" type="button" role="tab" aria-controls="mushroom-writeoffs-panel" :aria-selected="activeTab === 'writeoffs'" :tabindex="activeTab === 'writeoffs' ? 0 : -1" @click="activeTab = 'writeoffs'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Write-off <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ write_offs|length|angka_ringkas }}</span></button>
+    <button id="mushroom-recap-tab" class="tab-button" type="button" role="tab" aria-controls="mushroom-recap-panel" :aria-selected="activeTab === 'recap'" :tabindex="activeTab === 'recap' ? 0 : -1" @click="activeTab = 'recap'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Rekap Bulanan <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ monthly_recap|length|angka_ringkas }}</span></button>
   </div>
-</section>
 
-<section class="mt-7">
-  <div class="mb-3">
-    <h2 class="text-base font-bold">Tagihan Jamur Segar</h2>
-    <p class="mt-1 text-xs text-fg-muted">Sisa tagihan dihitung dari nilai tagihan dikurangi pembayaran yang tercatat. HPP awal dibekukan saat tagihan terbit; late cost koreksi tarif fruiting final dicatat terpisah.</p>
-  </div>
-  <div class="table-wrap">
+  <div id="mushroom-invoices-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="mushroom-invoices-tab" x-show="activeTab === 'invoices'" x-cloak>
     <table class="data-table">
       <thead><tr><th>Tanggal / Nomor</th><th>Pelanggan</th><th>Rincian</th><th class="text-right">Total</th><th class="text-right">HPP awal</th><th class="text-right">Late cost</th><th class="text-right">Margin</th><th class="text-right">Dibayar</th><th class="text-right">Sisa</th><th>Status</th></tr></thead>
       <tbody>
@@ -95,14 +84,29 @@
       </tbody>
     </table>
   </div>
-</section>
 
-<section class="mt-7">
-  <div class="mb-3">
-    <h2 class="text-base font-bold">Harga Jamur Segar</h2>
-    <p class="mt-1 text-xs text-fg-muted">Harga dasar berlaku jika belum ada harga khusus pelanggan; riwayat harga tidak diedit.</p>
+  <div id="mushroom-stock-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="mushroom-stock-tab" x-show="activeTab === 'stock'" x-cloak>
+    <table class="data-table">
+      <thead><tr><th>Jenis</th><th>Lot</th><th class="text-right">Dipanen</th><th class="text-right">Terjual</th><th class="text-right">Busuk</th><th class="text-right">Tersedia</th><th class="text-right">HPP rata-rata/kg</th></tr></thead>
+      <tbody>
+        {% for row in stock_rows %}
+          <tr>
+            <td>{{ row.variety.name }}</td>
+            <td class="font-medium">{{ row.allocation.lot_number|default:"—" }}</td>
+            <td class="text-right">{{ row.harvested_kg|angka_ringkas }}</td>
+            <td class="text-right">{{ row.sold_kg|angka_ringkas }}</td>
+            <td class="text-right">{{ row.spoiled_kg|angka_ringkas }}</td>
+            <td class="text-right font-semibold">{{ row.available_kg|angka_ringkas }}</td>
+            <td class="text-right">{{ row.average_cost_per_kg|rupiah }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="py-10 text-center text-fg-subtle">Belum ada stok jamur. Catat panen terlebih dahulu.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <div class="table-wrap">
+
+  <div id="mushroom-prices-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="mushroom-prices-tab" x-show="activeTab === 'prices'" x-cloak>
     <table class="data-table">
       <thead><tr><th>Jenis</th><th>Pelanggan</th><th class="text-right">Harga / kg</th><th>Berlaku mulai</th></tr></thead>
       <tbody>
@@ -119,14 +123,8 @@
       </tbody>
     </table>
   </div>
-</section>
 
-<section class="mt-7">
-  <div class="mb-3">
-    <h2 class="text-base font-bold">Write-off Nilai Buku</h2>
-    <p class="mt-1 text-xs text-fg-muted">Jamur busuk keluar dari persediaan 1330; afkir baglog akhir siklus keluar dari 1320.</p>
-  </div>
-  <div class="table-wrap">
+  <div id="mushroom-writeoffs-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="mushroom-writeoffs-tab" x-show="activeTab === 'writeoffs'" x-cloak>
     <table class="data-table">
       <thead><tr><th>Tanggal</th><th>Jenis</th><th>Lot</th><th>Alasan</th><th class="text-right">Jumlah</th><th class="text-right">Nilai buku</th></tr></thead>
       <tbody>
@@ -145,6 +143,30 @@
       </tbody>
     </table>
   </div>
+
+  <div id="mushroom-recap-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="mushroom-recap-tab" x-show="activeTab === 'recap'" x-cloak>
+    <table class="data-table">
+      <thead><tr><th>Bulan</th><th class="text-right">Kg panen</th><th class="text-right">Tarif fruiting/kg</th><th class="text-right">HPP/kg panen</th><th class="text-right">Kg terjual</th><th class="text-right">Pendapatan</th><th class="text-right">HPP</th><th class="text-right">Margin</th><th class="text-right">Write-off</th></tr></thead>
+      <tbody>
+        {% for row in monthly_recap %}
+          <tr{% if row.month == month_start %} class="bg-primary-soft/40"{% endif %}>
+            <td class="font-semibold">{{ row.month|date:"M Y" }}</td>
+            <td class="text-right">{{ row.harvest_kg|angka_ringkas }}</td>
+            <td class="text-right">{% if row.fruiting_rate is not None %}{{ row.fruiting_rate|rupiah }}{% else %}—{% endif %}{% if row.fruiting_status %}<span class="block text-[11px] text-fg-subtle">{{ row.fruiting_status }}</span>{% endif %}</td>
+            <td class="text-right">{% if row.harvest_kg %}{{ row.avg_cost_per_kg|rupiah }}{% else %}—{% endif %}</td>
+            <td class="text-right">{{ row.sold_kg|angka_ringkas }}</td>
+            <td class="text-right font-semibold">{{ row.revenue|rupiah }}</td>
+            <td class="text-right">{{ row.cogs|rupiah }}</td>
+            <td class="text-right font-semibold">{{ row.margin|rupiah }}</td>
+            <td class="text-right">{{ row.write_off|rupiah }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="9" class="py-10 text-center text-fg-subtle">Belum ada aktivitas bulanan. Catat panen atau tagihan terlebih dahulu.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="mt-3 text-[11px] text-fg-subtle">HPP bulanan memakai snapshot tagihan ditambah late cost; tarif fruiting mengikuti pool bulanan (draf belum dipakai untuk HPP tagihan). Jurnal late cost belum tersedia, sehingga saldo GL 1330 masih memakai biaya panen provisional.</p>
 </section>
 
 <footer class="mt-8 flex justify-between border-t border-line pt-4 text-[11px] text-fg-subtle">

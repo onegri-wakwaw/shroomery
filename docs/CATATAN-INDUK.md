@@ -378,6 +378,11 @@ menetapkan standar.
   lot diturunkan dari panen dikurangi terjual dan write-off; tidak ada tabel
   stok terpisah. Write-off busuk keluar dari 1330, afkir baglog akhir siklus
   keluar dari 1320, keduanya dibebankan ke 6180. Jurnal late cost belum ada.
+- Rekap bulanan Jamur Segar hidup di tab "Rekap Bulanan" halaman penjualan
+  (`/production/mushroom/sales/?month=YYYY-MM`): kg panen, tarif fruiting,
+  HPP/kg rata-rata, kg terjual, pendapatan, HPP, margin, dan write-off untuk
+  12 bulan terakhir; bulan tanpa aktivitas dilewati. Kartu "Jamur Segar" di
+  dashboard hanya muncul bila fitur `mushroom-sales` aktif.
 
 ## 6. Format angka
 
@@ -559,7 +564,7 @@ Superadmin hanya bisa membuka Django Admin lewat menu bila `DJANGO_ADMIN_ENABLED
 | M1–M2 alur lot & layar produksi | selesai |
 | M3 bahan/resep/overhead | selesai, divalidasi dogfooding |
 | M4 bibit F0/F1/F2 | backend + UI selesai |
-| M5 panen/penjualan/laporan | sebagian; laporan HPP, input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, HPP penjualan baglog, dan ledger late cost selesai; panen jamur segar (pool fruiting + harvest + jurnal kapitalisasi) selesai di PR-1; penjualan jamur segar (harga, tagihan, pembayaran, write-off, late cost, halaman penjualan) selesai di PR-2; rekap bulanan dan jurnal late cost belum |
+| M5 panen/penjualan/laporan | sebagian; laporan HPP, input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, HPP penjualan baglog, dan ledger late cost selesai; panen jamur segar (pool fruiting + harvest + jurnal kapitalisasi) selesai di PR-1; penjualan jamur segar (harga, tagihan, pembayaran, write-off, late cost, halaman penjualan) selesai di PR-2; rekap bulanan Jamur Segar + polish navigasi selesai di PR-3; jurnal late cost belum |
 | M5b portal & pesanan | sebagian |
 | M6 siap pilot | sebagian; throttle login, verifikasi email, reset kata sandi, kebijakan admin, dan sesi idle selesai; backup/monitoring belum |
 | M5c kepegawaian, absensi, payroll | belum; desain & keputusan tercatat |

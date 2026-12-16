@@ -369,9 +369,17 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
   validasi = tooltip persisten dekat field; hasil = toast global.
 - **Halaman Penjualan Jamur** (cermin halaman penjualan baglog) di
   `/production/mushroom/sales/`: metrik (stok, nilai persediaan, piutang,
-  pendapatan/HPP/margin/write-off bulan ini), tabel stok per lot, tabel
-  tagihan (total, HPP awal, late cost, margin, dibayar, sisa), daftar harga,
-  dan write-off; semua aksi memakai modal 900 px.
+  pendapatan/HPP/margin/write-off bulan terpilih), tabel stok per lot,
+  tabel tagihan (total, HPP awal, late cost, margin, dibayar, sisa),
+  daftar harga, write-off, dan rekap bulanan. Data halaman dikelompokkan
+  ke tab aksesibel (Tagihan, Stok per Lot, Harga, Write-off, Rekap Bulanan)
+  sesuai ATURAN-UI-GLOBAL §4; semua aksi memakai modal 900 px.
+- **Filter bulan (GET)** di halaman penjualan: `?month=YYYY-MM` memilih
+  bulan untuk kartu ringkasan dan menyorot baris rekap; tombol "Bulan
+  berjalan" mengembalikan ke bulan sekarang.
+- **Dashboard**: kartu "Jamur Segar" (kg panen bulan ini, stok jamur,
+  pendapatan bulan ini) + tautan Panen/Penjualan, hanya saat fitur
+  `mushroom-sales` aktif.
 - **Overhead**: halaman `/production/overhead/` mendapat **tab** "Pool
   Baglog" / "Pool Fruiting" (tabel terkait dalam satu halaman → tab, §4
   ATURAN-UI-GLOBAL); form item + tutup bulan mengikuti mekanisme yang ada.
@@ -383,8 +391,10 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
 - **Margin per panen** (kolom di halaman panen): harga snapshot − HPP/kg.
 - **Margin per tagihan**: pendapatan − COGS baris (kolom di halaman
   penjualan, cermin halaman baglog).
-- **Rekap bulanan**: kg panen, tarif fruiting, HPP/kg rata-rata, pendapatan,
-  COGS, margin — [SARAN] tab di halaman penjualan, bukan halaman baru.
+- **Rekap bulanan**: kg panen, tarif fruiting, HPP/kg rata-rata, kg terjual,
+  pendapatan, COGS, margin, dan write-off — tab "Rekap Bulanan" di halaman
+  penjualan (bukan halaman baru), 12 bulan terakhir, bulan tanpa aktivitas
+  dilewati. [SUDAH — PR-3]
 - Neraca/laba rugi GL memakai jurnal yang ada (tidak ada laporan khusus).
 
 ## 9. Rencana tes (angka tangan — aturan keras #3)
@@ -418,6 +428,11 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
     jurnal true-up/late cost belum ada (di luar cakupan §1.3), jadi saldo GL
     1330 mencerminkan biaya panen provisional; nilai manajerial memakai biaya
     efektif.
+12. Rekap bulanan (PR-3): bulan panen 50 kg → tarif fruiting 500/kg,
+    HPP/kg 700, kg terjual 12, pendapatan 300.000, HPP 8.400, margin
+    291.600; setelah pool final (700/kg) HPP/kg 900 dan late cost 2.400
+    sehingga HPP 10.800 dan margin 289.200. Bulan tanpa aktivitas
+    dilewati; rekap tenant lain tidak muncul di tenant A.
 
 ## 10. Rencana implementasi bertahap
 
@@ -427,11 +442,14 @@ umum ada) dan **tidak** dibalik-didiamkan oleh dokumen ini.
 | PR-2 | `MushroomSalePrice`, tagihan+pembayaran+write-off+jurnal COGS, `MushroomLateCost`, halaman penjualan, tes 4–6, 9–11 | Penjualan jamur end-to-end |
 | PR-3 | Katalog fitur + menu + halaman panen/penjualan + tab overhead + rekap bulanan + dokumen (STATUS/CATATAN/ROADMAP) | Fitur ter-gating & ter-navigasi |
 
-Setiap PR: suite hijau (SQLite lokal + PostgreSQL CI), STATUS.md diperbarui.
+Setiap PR: suite hijau (PostgreSQL lokal + PostgreSQL CI), STATUS.md
+diperbarui.
 
 Status: PR-1 selesai (PR #18), PR-2 selesai (harga, tagihan, pembayaran,
-write-off, late cost, jurnal, halaman penjualan + 39 tes). PR-3 menyisakan
-rekap bulanan (tab di halaman penjualan) dan polish navigasi/katalog fitur.
+write-off, late cost, jurnal, halaman penjualan + 39 tes), PR-3 selesai
+(rekap bulanan sebagai tab, filter bulan, kartu Jamur Segar di dashboard,
+katalog fitur final + 7 tes). Sisa yang sengaja ditunda: jurnal late
+cost/true-up fruiting (§1.3).
 
 ## 11. Keputusan owner (2026-12-16)
 

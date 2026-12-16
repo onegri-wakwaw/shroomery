@@ -81,6 +81,19 @@ def dashboard(request):
             if row["readiness_status"] in {"ready", "soon"}
         ]
         baglog_alerts.sort(key=lambda row: (row["ready_date"], row["allocation"].lot_number))
+    mushroom_summary = None
+    if feature_enabled(tenant, "mushroom-sales"):
+        from .domain.sales.mushroom_sales import mushroom_month_summary, mushroom_sales_metrics
+
+        month_summary = mushroom_month_summary(tenant, timezone.localdate().replace(day=1))
+        sales_metrics = mushroom_sales_metrics(tenant)
+        mushroom_summary = {
+            "harvest_kg": month_summary["harvest_kg"],
+            "available_kg": sales_metrics["available_kg"],
+            "revenue": month_summary["revenue"],
+            "harvest_available": feature_enabled(tenant, "mushroom-harvest"),
+            "invoice_available": feature_enabled(tenant, "mushroom-invoice"),
+        }
     return render(request, "tenancy/dashboard.html", {
         "page_title": "Dashboard", "breadcrumbs": ["Dashboard"], "metrics": metrics,
         "setup_checklist": setup_checklist,
@@ -88,5 +101,6 @@ def dashboard(request):
         "baglog_alerts": baglog_alerts[:8],
         "baglog_ready_alert_count": sum(row["readiness_status"] == "ready" for row in baglog_alerts),
         "baglog_soon_alert_count": sum(row["readiness_status"] == "soon" for row in baglog_alerts),
+        "mushroom_summary": mushroom_summary,
     })
 
