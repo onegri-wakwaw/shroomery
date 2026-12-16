@@ -18,7 +18,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from ..auth_events import record_auth_event
-from ..domain.tenant_purge import TenantPurgeBlocked, purge_tenant_graph, tenant_cascade_counts, tenant_export_payload
+from ..audit_trail import suspend_audit
+from ..domain.tenants.purge import TenantPurgeBlocked, purge_tenant_graph, tenant_cascade_counts, tenant_export_payload
 from ..forms import FeatureForm, PlanForm, RegistrationForm, TenantForm, TenantPurgeForm, TenantReviewForm
 from ..models import Feature, Membership, Plan, Subscription, Tenant, TenantFeatureAddon, TenantPurgeLog
 from ..security import hit_rate_limit, rate_limit_entries
@@ -350,7 +351,8 @@ def tenant_purge(request, tenant_id):
                 tenant_id=tenant_id, tenant_name=tenant.name, tenant_slug=tenant.slug,
                 purged_by=request.user, summary=summary,
             )
-            purge_tenant_graph(tenant)
+            with suspend_audit():
+                purge_tenant_graph(tenant)
             # Akun anggota yang tidak lagi punya tenant lain ikut dibersihkan agar
             # username/email pemilik lama dapat dipakai saat mendaftar kembali.
             # Akun staf platform selalu dipertahankan.

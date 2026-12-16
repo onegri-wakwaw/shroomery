@@ -5,7 +5,6 @@ from . import views
 
 urlpatterns = [
     path("", views.dashboard, name="finance-dashboard"),
-    path("setup/", views.setup, name="finance-setup"),
     path("coa/", views.accounts, name="finance-accounts"),
     path("coa/<int:account_id>/edit/", views.account_edit, name="finance-account-edit"),
     path("jurnal/", views.journal_list, name="finance-journals"),

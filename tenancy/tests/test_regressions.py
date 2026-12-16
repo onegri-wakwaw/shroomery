@@ -20,7 +20,7 @@ from core.angka import parse_angka
 
 from ..forms.angka import AngkaDecimalField, AngkaInput
 from ..view_modules.common import DEFAULT_UNITS
-from ..domain.purchases import allocate_extra_cost, create_purchase_draft, receive_purchase
+from ..domain.inventory.material_purchases import allocate_extra_cost, create_purchase_draft, receive_purchase
 
 
 class AngkaInputRegressionTests(TestCase):
@@ -145,14 +145,20 @@ class TenantRegressionTests(TestCase):
         self.client.force_login(self.owner)
         invalid = self.client.post("/stock/materials/purchases/new/", {
             "purchase_date": timezone.localdate().isoformat(), "payment_type": "cash",
-            "lines-0-material": str(self.material.pk), "lines-0-quantity": "1.5", "lines-0-unit_cost": "",
+            "lines-0-material": str(self.material.pk), "lines-0-quantity": "1,5", "lines-0-unit_cost": "",
         })
         self.assertEqual(invalid.status_code, 200)
         self.assertTrue(invalid.context["purchase_modal_open"])
-        self.assertContains(invalid, "Lengkapi material, jumlah, dan harga")
+        self.assertContains(invalid, "Baris 1: Lengkapi material, jumlah, dan harga, atau kosongkan baris ini.")
         self.assertEqual(self.tenant.material_purchases.count(), 0)
         self.material.balance.refresh_from_db()
         self.assertEqual(self.material.balance.on_hand, Decimal("4"))
+
+        empty = self.client.post("/stock/materials/purchases/new/", {
+            "purchase_date": timezone.localdate().isoformat(), "payment_type": "cash",
+        })
+        self.assertEqual(empty.status_code, 200)
+        self.assertContains(empty, "Tambahkan minimal satu baris material dalam pembelian.")
 
         response = self.client.post("/stock/materials/purchases/new/", {
             "purchase_date": "2026-11-20", "payment_type": "cash",

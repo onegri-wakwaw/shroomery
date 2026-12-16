@@ -47,6 +47,12 @@ class AngkaIntegerField(forms.IntegerField):
     def to_python(self, value):
         if value in self.empty_values:
             return None
+        if isinstance(value, int) and not isinstance(value, bool):
+            return super().to_python(value)
+        if isinstance(value, Decimal):
+            if value != value.to_integral_value():
+                raise ValidationError("Masukkan bilangan bulat tanpa desimal.", code="invalid")
+            return super().to_python(int(value))
         try:
             parsed = parse_angka(value)
         except ValueError as error:
@@ -67,6 +73,8 @@ class AngkaDecimalField(forms.DecimalField):
     def to_python(self, value):
         if value in self.empty_values:
             return None
+        if isinstance(value, (Decimal, int)) and not isinstance(value, bool):
+            return super().to_python(value)
         try:
             parsed = parse_angka(value)
         except ValueError as error:

@@ -244,8 +244,8 @@ class SetupAndDashboardTests(_TenantApplicationTestCase):
             "readiness_status": "ready",
         }
         self.client.force_login(self.owner)
-        with patch("tenancy.domain.baglog_racks.baglog_stock_rows", return_value=rows), patch(
-            "tenancy.domain.baglog_racks.baglog_readiness", return_value=readiness
+        with patch("tenancy.domain.inventory.baglog.baglog_stock_rows", return_value=rows), patch(
+            "tenancy.domain.inventory.baglog.baglog_readiness", return_value=readiness
         ):
             response = self.client.get("/workspace/")
 

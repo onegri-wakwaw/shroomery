@@ -8,7 +8,7 @@
     <label class="flex items-center gap-3 rounded-lg border border-line px-3 py-2 text-sm">
       <input type="checkbox" name="machine_ids" value="{{ item.machine.pk }}" class="form-checkbox" data-machine-cost-per-baglog="{{ item.cost_per_baglog|default:'0' }}"{% if item.checked %} checked{% endif %}>
       <span class="min-w-0 flex-1">{{ item.machine.name }}</span>
-      <span class="shrink-0 text-xs text-fg-muted">{% if item.cost_per_baglog is not None %}{{ item.cost_per_baglog|rupiah }}/baglog{% else %}tarif belum diisi{% endif %}</span>
+      <span class="shrink-0 text-xs text-fg-muted">{% if item.cost_per_baglog is not None %}{{ item.cost_per_baglog|rupiah }}/baglog{% else %}biaya belum tersedia{% endif %}</span>
     </label>
     {% endfor %}
   </div>

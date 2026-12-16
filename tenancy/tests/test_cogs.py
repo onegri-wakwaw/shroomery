@@ -5,11 +5,11 @@ from django.utils import timezone
 
 from .base import *  # noqa: F401,F403
 from .base import _TenantApplicationTestCase
-from ..domain.baglog_cogs import invoice_totals, sales_month_metrics
-from ..domain.baglog_sales import (
+from ..domain.sales.baglog_costs import invoice_totals, sales_month_metrics
+from ..domain.sales.baglog_orders import (
     confirm_baglog_order, create_baglog_order, fulfill_baglog_order,
 )
-from ..domain.overhead import close_overhead_month
+from ..domain.production.overhead import close_overhead_month
 from ..models import BaglogLateCost
 
 

@@ -47,7 +47,7 @@ class MaterialTests(_TenantApplicationTestCase):
 
     def test_material_can_be_used_in_inoculation_and_logging(self):
         from ..forms import MaterialForm
-        from ..domain.material_filters import inoculation_materials, logging_materials
+        from ..domain.inventory.material_filters import inoculation_materials, logging_materials
 
         use = MaterialUse.objects.create(tenant=self.tenant, code="both", name="Keduanya")
         inoculation = MaterialPhase.objects.create(tenant=self.tenant, code="inoculation", name="Inokulasi")
@@ -66,7 +66,7 @@ class MaterialTests(_TenantApplicationTestCase):
         self.assertEqual(set(logging_materials(self.tenant)), {material})
 
     def test_material_seed_variety_mapping_is_tenant_scoped_and_inoculation_locks_match(self):
-        from ..forms.inoculation import InoculationRunForm
+        from ..forms.production.inoculation import InoculationRunForm
 
         use = self.tenant.material_uses.create(code="baglog", name="Baglog")
         phase = self.tenant.material_phases.create(code="inoculation", name="Inokulasi")
@@ -117,7 +117,10 @@ class MaterialTests(_TenantApplicationTestCase):
         self.assertIn("Referensi", workbook.sheetnames)
 
     def test_material_import_is_tenant_scoped_and_posts_opening_stock(self):
+        from finance.services import initialize_tenant
         from ..models import MaterialUse, MaterialPhase
+
+        initialize_tenant(self.tenant, user=self.owner, year=timezone.localdate().year)
         for code, name in MaterialUse.Kind.choices:
             MaterialUse.objects.get_or_create(tenant=self.tenant, code=code, defaults={"name": name})
         for code, name in MaterialPhase.Code.choices:
@@ -167,6 +170,9 @@ class MaterialTests(_TenantApplicationTestCase):
         self.assertTrue(preview_response.context["can_confirm_import"] is False)
 
     def test_material_create_form_has_opening_stock_before_minimum_and_price_and_posts_ledger(self):
+        from finance.services import initialize_tenant
+
+        initialize_tenant(self.tenant, user=self.owner, year=timezone.localdate().year)
         for code, name in MaterialUse.Kind.choices:
             MaterialUse.objects.create(tenant=self.tenant, code=code, name=name)
         for code, name in MaterialPhase.Code.choices:
@@ -190,6 +196,24 @@ class MaterialTests(_TenantApplicationTestCase):
         self.assertEqual(opening.kind, MaterialMovement.Kind.OPENING)
         self.assertEqual(opening.quantity_delta, Decimal("12.5"))
         self.assertEqual(opening.unit_cost, Decimal("3500"))
+
+    def test_stock_movement_material_choices_are_restricted_to_active_tenant_materials(self):
+        from ..forms import StockMovementForm
+
+        inactive = Material.objects.create(
+            tenant=self.tenant, name="Bahan Nonaktif", kind=Material.Kind.RAW,
+            unit=self.unit, is_active=False,
+        )
+        other_unit = UnitOfMeasure.objects.create(tenant=self.other_tenant, code="kg", name="Kilogram")
+        other_material = Material.objects.create(
+            tenant=self.other_tenant, name="Bahan Tenant Lain", kind=Material.Kind.RAW,
+            unit=other_unit,
+        )
+        form = StockMovementForm(tenant=self.tenant)
+        choices = set(form.fields["material"].queryset.values_list("pk", flat=True))
+        self.assertIn(self.material.pk, choices)
+        self.assertNotIn(inactive.pk, choices)
+        self.assertNotIn(other_material.pk, choices)
 
     def test_inbound_and_outbound_stock_transaction(self):
         self.client.force_login(self.owner)

@@ -7,12 +7,12 @@ from django.db import transaction
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.utils import timezone
-from ...forms.mixing import MixingBatchForm, MixingRecipeForm
-from ...domain.machine_costs import machine_cost_preview
-from ...models import Membership, MixingBatch, MixingRecipe, MixingRecipeLine, MixingRecipeVersion, ProductionMachine
+from ...forms.production.mixing import MixingBatchForm, MixingRecipeForm
+from ...domain.production.machines import machine_cost_preview, prepare_machine_usage
+from ...models import Membership, MixingBatch, MixingRecipe, MixingRecipeLine, MixingRecipeVersion, ProductionMachine, ProductionMachineCategory
 from ...services import feature_enabled
-from ...domain.material_filters import mixing_recipe_materials
-from ...domain.mixing_batches import create_mixing_batch
+from ...domain.inventory.material_filters import mixing_recipe_materials
+from ...domain.production.mixing import create_mixing_batch
 from ..access import tenant_required
 
 
@@ -137,13 +137,26 @@ def mixing_home(request):
     mixer_machines = []
     machine_costs = []
     for machine in ProductionMachine.objects.filter(tenant=tenant, is_active=True, category=ProductionMachine.Category.MIXER).order_by("name", "id"):
-        preview = machine_cost_preview(
-            tenant=tenant, machine=machine,
-            process_date=timezone.localdate(), baglog_quantity=1,
-        )
         machine_cost = None
-        if preview:
-            machine_cost = preview["total_cost"]
+        if machine.configuration_status == ProductionMachine.ConfigurationStatus.READY:
+            try:
+                preview = prepare_machine_usage(
+                    tenant=tenant, machine=machine,
+                    process_function=ProductionMachineCategory.ProcessFunction.MIXING,
+                    process_date=timezone.localdate(), process_quantity=1,
+                )
+            except ValueError:
+                preview = None
+            if preview is not None:
+                machine_cost = preview["total_cost"]
+        else:
+            preview = machine_cost_preview(
+                tenant=tenant, machine=machine,
+                process_date=timezone.localdate(), baglog_quantity=1,
+            )
+            if preview:
+                machine_cost = preview["total_cost"]
+        if machine_cost is not None:
             machine_costs.append(machine_cost)
         mixer_machines.append({
             "machine": machine,

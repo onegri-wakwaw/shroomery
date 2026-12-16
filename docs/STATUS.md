@@ -1,6 +1,6 @@
 # Status Proyek — Miselium / Shroomery
 
-Diperbarui: 2026-12-03. Rencana langkah ada di [ROADMAP.md](ROADMAP.md);
+Diperbarui: 2026-12-16. Rencana langkah ada di [ROADMAP.md](ROADMAP.md);
 aturan dan keputusan di [CATATAN-INDUK.md](CATATAN-INDUK.md).
 
 ## Cara memeriksa
@@ -8,14 +8,73 @@ aturan dan keputusan di [CATATAN-INDUK.md](CATATAN-INDUK.md).
 ```bash
 docker compose up -d db # PostgreSQL lokal, tunggu healthy
 python -m pytest                                # 20 tes core, < 1 detik
-DJANGO_FAST_HASHER=1 python manage.py test # 333 tes (termasuk 20 tes core)
+DJANGO_FAST_HASHER=1 python manage.py test # 391 tes
 ```
 
 `DJANGO_FAST_HASHER=1` hanya mempercepat hash kata sandi saat tes. Tanpa env
 itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 
-## Hasil verifikasi 2026-12-03
+## Hasil verifikasi 2026-12-16
 
+- Buku besar disiapkan otomatis (`finance.services.ensure_ledger`, idempoten)
+  saat pertama kali dipakai: posting dokumen sumber (saldo awal material,
+  impor Excel, pembelian, pembayaran, pemakaian bahan, perolehan mesin,
+  transfer baglog, invoice/pembayaran baglog) dan setiap halaman modul
+  keuangan memanggil gerbang yang sama. Tenant dengan entitlement Keuangan
+  aktif tidak perlu lagi menekan tombol setup manual; COA template, mapping,
+  dan 12 periode tahun berjalan ditambah hanya bila hilang, akun yang sudah
+  dikustomisasi owner tidak ditimpa, dan setiap auto-inisialisasi dicatat ke
+  `FinanceAuditLog`. Jurnal hanya dilewati diam-diam bila entitlement Finance
+  memang tidak aktif.
+- Tombol "Siapkan COA sekarang" dan endpoint `finance-setup` dihapus karena
+  form POST inline di dashboard melanggar ATURAN-UI-GLOBAL §1; kartu "Buku
+  besar belum siap" tersisa sebagai peringatan komponen yang tidak dapat
+  diperbaiki otomatis (mis. akun template diubah/dinonaktifkan owner) dengan
+  tautan ke bagan akun. Bila ledger tetap belum siap setelah auto-siap, alur
+  tulis gagal dengan pesan jelas dan transaksi sumber ikut rollback
+  (impor Excel tidak menyimpan separuh baris).
+- Mesin dengan tanggal perolehan sebelum mulai buku besar kini tetap bisa
+  didaftarkan: jurnal perolehan diakui pada `finance_start_date` dengan
+  catatan "(diakui saat mulai buku besar)", tanggal perolehan asli tetap di
+  catatan mesin. Sebelumnya kasus ini gagal diam-diam (tanpa jurnal) atau
+  menolak penyimpanan saat ledger sudah siap.
+- Tes disesuaikan dengan kontrak baru: tenant tanpa entitlement tetap tanpa
+  jurnal; tenant dengan entitlement tanpa setup manual mendapat auto-init +
+  jurnal (saldo awal 1300/3290, pembelian 1300/1100-2100, pembayaran,
+  impor Excel 2 bahan); tambahan tes unit `ensure_ledger` (noop tanpa
+  entitlement, bisa dipicu admin, idempoten, audit log, gagal untuk COA yang
+  tidak bisa diperbaiki). Suite Django penuh **391 tes lulus** di SQLite
+  (`DJANGO_FAST_HASHER=1`, 2 skip); `makemigrations --check --dry-run`
+  bersih. Regresi tes saldo awal tanpa finance setup (merah sejak perubahan
+  sebelum 2026-12-16) ikut selesai.
+
+## Hasil verifikasi 2026-12-08
+
+- Kesiapan buku besar kini diperiksa dari FinanceSetting, COA standar (akun aktif, tipe, saldo normal, grup laporan, akun kas, dan induk), mapping aktif yang valid, serta 12 periode untuk tahun yang diperiksa. Dashboard Keuangan menampilkan daftar kekurangan dan tidak menampilkan ringkasan laporan sebelum setup lengkap. Saldo awal bahan ditolak secara atomik jika entitlement Keuangan aktif tetapi setup ledger belum lengkap; ini mencakup saldo awal form manual, impor Excel, dan layanan mutasi domain. Tenant tanpa entitlement Keuangan tetap boleh menyimpan stok tanpa jurnal. Tes terarah: **28 finance** dan **12 material** lulus; `manage.py check`, `py_compile`, dan `git diff --check` bersih. Suite penuh tidak dijalankan.
+
+## Hasil verifikasi 2026-12-05
+
+- Tema global diperbarui dengan nuansa gelap biru-hitam, pola titik, dan aksen lavender/ungu ala TWColors; hijau tetap hadir sebagai identitas jamur. Tema gelap menjadi default dan pilihan tersimpan sebelumnya tetap dipakai. Login, registrasi, dan alur reset kata sandi memakai kerangka autentikasi dan tombol tema yang sejalan dengan landing. Kartu Manajemen Baglog pada landing memakai ikon Tabler Mushroom dari katalog All SVG Icons (MIT, atribusi disertakan di sprite SVG). `app.css` dibangun ulang dan versi aset dinaikkan ke `20261205b`. Verifikasi: 27 tes UI tenancy lulus, `manage.py check`, `node --check tenancy/static/tenancy/app.js`, dan `git diff --check` bersih. Landing, login, dan registrasi ditinjau di browser preview dengan tema default gelap.
+- Halaman Mesin & Biaya mengikuti pola Stock Material: metrik, toolbar pencarian/filter GET, lalu data. Pratinjau manual dan tombol “Hitung biaya” dihapus dari halaman; perhitungan domain dan snapshot biaya transaksi Mixing, Logging, Inokulasi, serta Sterilisasi tetap dipertahankan. Toolbar diverifikasi di browser pada viewport desktop dan seluruh tombol tetap berada di dalam panel. Verifikasi: 41 tes mesin/UI/struktur domain lulus, `manage.py check`, dan `git diff --check` bersih.
+
+- Fondasi audit perubahan bisnis lintas tenant ditambahkan melalui `TenantAuditLog` dan migrasi `0057`: snapshot sebelum/sesudah untuk simpan/hapus model tenancy dan finance, perubahan many-to-many, aktor/sumber/request, serta aksi baca API. Riwayat baca-saja tersedia pada `/settings/audit/` untuk owner/admin/manager dan dibatasi ke tenant aktif; fitur dicantumkan dalam katalog paket. `TenantPurgeLog` tetap menjadi ringkasan purge tanpa menghasilkan log cascade massal. Tes audit khusus **9 lulus**, tes migrasi historis `0056` lulus, dan suite Django penuh **371 tes lulus** pada PostgreSQL dengan database tes terpisah. Migrasi `0057` diterapkan pada database pengembangan `miselium_dev` (bukan database referensi `shroom`); `manage.py check`, `makemigrations --check --dry-run`, dan `git diff --check` bersih. Batas cakupan: SQL langsung dan `QuerySet.update()` tidak memicu sinyal; log ini lapisan aplikasi dan bukan pengganti ledger finance atau log keamanan.
+- Validasi form dinamis mulai memakai utilitas bersama `tenancy/forms/validation.py`: template pesan dengan konteks, serta helper baris bahan untuk seleksi, tenant/fase, jumlah, dan duplikasi. Diterapkan pada Mixing, Logging, Sterilisasi, preset/run Inokulasi, serta pesan kapasitas dan saldo baglog; aturan khusus tetap di masing-masing form/domain. Tampilan tooltip field sudah memakai partial global `tenancy/partials/form_field.html` dan perilaku modal/toast dari `app.js`. Ditemukan dan diperbaiki queryset pilihan material pada `StockMovementForm` yang sebelumnya tidak pernah dibatasi tenant karena kodenya berada sesudah `return`. Suite Django penuh sebelumnya **376 tes lulus**; 72 tes terkait form lulus, bersama `manage.py check`, `makemigrations --check --dry-run`, `node --check`, dan `git diff --check`.
+- Pola pesan validasi bersama diterapkan pada baris pembelian bahan dan pesanan baglog: pesan baris tidak lengkap menyebut nomor baris, pesanan memakai helper duplikasi dan minimum, dan pembelian memakai pesan minimum bersama. Tes terarah **10 lulus** untuk helper, pembelian, pesanan lintas tenant, dan jurnal saldo awal material; bukan suite penuh. `manage.py check`, `py_compile`, dan `git diff --check` bersih. Saldo awal material manual/form/impor Excel menghasilkan jurnal persediaan bahan `1300` lawan ekuitas saldo awal `3290` bila buku besar lengkap; owner langsung posted, peran lain menghasilkan draft menunggu owner. Tenant tanpa entitlement Keuangan tetap dapat mencatat stok tanpa jurnal. Bila entitlement aktif tetapi ledger belum lengkap, saldo awal ditolak agar tidak ada stok bernilai yang tersimpan tanpa jurnal.
+
+## Hasil verifikasi 2026-12-04
+
+- Restrukturisasi layanan domain dan formulir menjadi subpaket berdasarkan area (`production`, `inventory`, `sales`, `reports`, `tenants`); lokasi model tetap `tenancy.models` untuk kestabilan app label dan migrasi. Modul lama di `tenancy.domain/` dan `tenancy.forms/` dipertahankan sebagai shim dengan ekspor eksplisit. Impor aplikasi dipindahkan ke jalur baru dan tes menjaga identitas objek impor lama/baru.
+- Seleksi sumber Sterilisasi kini memberi saran FIFO yang dapat diganti operator. Jumlah per lot dan total muatan divalidasi pada form dan transaksi terkunci terhadap saldo tenant serta kapasitas Steamer; pemanggil layanan lama tanpa pilihan eksplisit tetap memakai FIFO. Tes membuktikan pemilihan lot yang bukan FIFO dan jumlah parsial beserta biaya sumber yang tepat.
+- Verifikasi akhir setelah audit: suite Django penuh **360 tes lulus**; `manage.py check`, `makemigrations --check --dry-run`, `node --check tenancy/static/tenancy/app.js`, dan `git diff --check` bersih. Suite penuh juga lulus pada PostgreSQL 18 menggunakan database tes sementara; tes migrasi `0056` lulus di sana. Database pengembangan persisten `shroom` tetap pada migrasi `0055`.
+- `tenancy.view_modules` tetap memisahkan handler per area; fase-fase produksi berada di subpaket `production/`, sedangkan area lain tetap berupa modul bernama jelas dan diimpor oleh facade `tenancy.views`.
+- Finalisasi dokumen desain 2026-12-04 menyelaraskan kewajiban mesin Sterilisasi dengan pemilihan mesin opsional pada fase lain, memperjelas satu baris `MachineUsage` termasuk mode tanpa energi dan mesin tanpa throughput, dan membedakan late cost yang sudah tercatat dari penyesuaian umum/jurnal finance yang belum ada.
+- Skema aditif dasar Mesin/Sterilisasi sudah ditambahkan pada model dan migrasi `tenancy/migrations/0056_machine_energy_snapshot_schema.py`: kategori mesin tenant, jenis energi dan tarif append-only, konfigurasi energi/pemetaan mesin, umur ekonomis bulan, durasi Sterilisasi nullable, dan `MachineUsage` dengan constraint dokumen-mesin. Backfill mengonversi `useful_life_years` positif menjadi bulan (`tahun × 12`); nilai null atau nol dibiarkan tanpa umur bulan. Form mesin baru meminta umur ekonomis dalam bulan. Migrasi tidak membuat konfigurasi energi/kategori yang belum pasti, tidak membuat pemakaian atau durasi historis sintetis, dan tidak mengubah snapshot biaya lama.
+- Layanan Sterilisasi, Mixing, Logging, dan Inokulasi memakai konfigurasi mesin `READY` dan menyimpan `MachineUsage`; energi metode stok serta mutasi material ditangani dalam transaksi yang sama dengan dokumen fase. Mesin legacy yang sama sekali belum dikonfigurasi tetap kompatibel; mesin yang baru sebagian dipetakan ditolak. Halaman Mesin menyediakan master kategori, jenis energi, tarif bertanggal, filter status konfigurasi, dan aksi pemetaan mesin legacy per tenant tanpa mengubah data perolehan/jurnal atau melakukan backfill spekulatif. Tes regresi memastikan pemetaan berhasil dan ID mesin tenant lain ditolak. Migrasi belum diterapkan ke basis data produksi. Rak Kumbung tidak menyimpan varietas pada master rak; transfer memilih lot (label pilihan menampilkan varietas lot), lalu varietas otomatis ikut tercatat dari alokasi lot pada ledger. Satu rak dapat menampung lot dari varietas berbeda; daftar varietas yang ada diturunkan dari stok aktual. Tes terarah memverifikasi form rak tanpa field varietas dan campuran varietas pada rak Kumbung.
+- Audit working tree: kompatibilitas nama publik jalur impor lama domain dan form diverifikasi terhadap subpaket baru; pemakaian aplikasi dan tes integrasi telah dipindah ke jalur baru. Audit menyelaraskan input umur ekonomis ke bulan, mencegah nilai legacy nol melanggar constraint migrasi, dan menutup celah UI pemetaan mesin legacy.
+- Tinjauan risiko rollout migrasi `0056` PostgreSQL: suite penuh **360 tes**, termasuk tes migrasi, lulus pada PostgreSQL 18 di database tes sementara; database pengembangan persisten tetap di `0055` dan tidak diubah. Perilaku SQL `sqlmigrate` menunjukkan `configuration_status`/`energy_mode` ditambah sebagai NOT NULL lalu default sementara di-drop: writer versi lama tidak aman membuat mesin sesudah migrasi. Versi baru juga tidak boleh hidup sebelum skema `0056` tersedia, sehingga rilis ini tidak mendukung rolling deploy; gunakan jendela pemeliharaan untuk menghentikan seluruh web/worker, migrasikan dan deploy kode yang cocok, lalu mulai ulang. Rollout bertahap butuh strategi expand/contract dan kompatibilitas kode tersendiri. Backfill serta validasi constraint di tabel lama dapat menahan lock/scan sesuai volume. Reverse migrasi membuang konfigurasi/snapshot dan umur bulan baru; setelah data baru dibuat, pemulihan harus melalui backup/forward-fix, bukan rollback. Sebelum produksi wajib ada backup yang diuji restore, uji staging dengan volume representatif, pemeriksaan volume, dan jendela pemeliharaan. Migrasi tetap belum diterapkan.
+- Audit rancangan jurnal late cost: `BaglogLateCost` sudah mencatat delta subledger append-only, tetapi belum ada jurnal finance. Tabel debit/kredit §6.2 di `DESAIN-KEUANGAN.md` ditegaskan sebagai skenario, bukan mapping siap-posting; perlu keputusan tentang sumber bill, selisih negatif, baglog belum terjual, cut-off periode, dan rekonsiliasi sebelum implementasi.
+- Penyederhanaan UI keuangan: dashboard menonjolkan tiga laporan utama (Laba Rugi, Neraca, Neraca Saldo); Buku Besar tersedia sebagai rincian. Filter tanggal diteruskan ke laporan, COA/saldo awal hanya ditautkan untuk owner, dan catatan UI menjelaskan jurnal posted serta cakupan overhead/upah yang belum lengkap. Laporan arus kas dan aging tidak dibuat/ditampilkan sebelum datanya siap; fungsi jurnal dan integrasi yang telah ada tetap dipertahankan. Verifikasi setelah perubahan: **99 tes finance lulus** di SQLite, `manage.py check` bersih, dan `git diff --check` bersih.
+- Pemeriksaan dokumentasi dan perubahan: `git diff --check` bersih; pemeriksaan nomor bagian dan tautan lokal lulus. Perubahan model/migrasi diverifikasi dengan suite Django penuh, `manage.py check`, dan `makemigrations --check --dry-run`.
 - Buku besar 2026-12-03: pilihan akun kini langsung memuat ulang laporan saat diubah. Sebelumnya pengguna harus menekan Tampilkan; bila terlewat, rincian akun Kas tetap tampil untuk semua pilihan akun. 1 tes UI baru.
 - Suite Django penuh 2026-12-03: **333 tes, semua lulus** di SQLite (termasuk 20 tes core, tes emas wrapper `window.Angka`, dan tes ketik/hapus input angka berbasis Node.js). Pemeriksaan migrasi tertinggal dan `manage.py check` juga bersih.
 - Pengerasan autentikasi Prioritas 1–2: throttle Django Admin dan `/api/auth/token/` memakai penghitung atomik pada cache bersama; token API dapat dicabut dan otomatis dihapus saat kata sandi berubah/reset; Django Admin dimatikan default di produksi dengan allowlist staf; reset/ubah kata sandi berbasis email; verifikasi email produksi dan penerbitan token API; tautan verifikasi satu kali; rate limit registrasi/kirim ulang/reset; IP klien di belakang proxy memakai `TRUSTED_PROXY_COUNT`; batas IP-wide dipisahkan dari batas IP+username agar NAT tidak terkunci. 19 tes keamanan baru.

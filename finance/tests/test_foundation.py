@@ -23,8 +23,10 @@ from finance.services import (
     MAPPING_TEMPLATE,
     close_period,
     create_journal,
+    ensure_ledger,
     get_open_period,
     initialize_tenant,
+    ledger_setup_status,
     mapping_account,
     next_document_number,
     post_journal,
@@ -72,6 +74,59 @@ class FinanceFoundationTestCase(TestCase):
 
 
 class FinanceSeedTests(FinanceFoundationTestCase):
+    def test_ledger_setup_status_checks_complete_setup(self):
+        self.assertEqual(ledger_setup_status(self.tenant, on_date=date(2026, 3, 15)), {"ready": True, "missing": []})
+
+        AccountMapping.objects.filter(tenant=self.tenant, key="RAW_MATERIAL_INVENTORY").delete()
+        status = ledger_setup_status(self.tenant, on_date=date(2026, 3, 15))
+        self.assertFalse(status["ready"])
+        self.assertTrue(any("Mapping akun" in item for item in status["missing"]))
+
+        AccountingPeriod.objects.filter(tenant=self.tenant, period=date(2026, 3, 1)).delete()
+        status = ledger_setup_status(self.tenant, on_date=date(2026, 3, 15))
+        self.assertFalse(status["ready"])
+        self.assertTrue(any("12 periode" in item for item in status["missing"]))
+
+    def _uninitialized_tenant(self, *, with_subscription=True):
+        tenant = Tenant.objects.create(name="Kebun Auto", slug="kebun-auto", status=Tenant.Status.ACTIVE)
+        Membership.objects.create(user=self.owner, tenant=tenant, role=Membership.Role.OWNER)
+        if with_subscription:
+            basic = Plan.objects.get(code=Plan.Code.BASIC)
+            Subscription.objects.create(tenant=tenant, plan=basic, status=Subscription.Status.ACTIVE)
+        return tenant
+
+    def test_ensure_ledger_is_noop_when_finance_feature_disabled(self):
+        tenant = self._uninitialized_tenant(with_subscription=False)
+
+        status = ensure_ledger(tenant, user=self.owner)
+
+        self.assertFalse(status["ready"])
+        self.assertFalse(FinanceSetting.objects.filter(tenant=tenant).exists())
+        self.assertEqual(Account.objects.filter(tenant=tenant).count(), 0)
+
+    def test_ensure_ledger_seeds_once_even_when_triggered_by_admin(self):
+        tenant = self._uninitialized_tenant()
+
+        status = ensure_ledger(tenant, user=self.admin)
+
+        self.assertTrue(status["ready"])
+        self.assertEqual(Account.objects.filter(tenant=tenant).count(), len(COA_TEMPLATE))
+        self.assertTrue(FinanceAuditLog.objects.filter(
+            tenant=tenant, action=FinanceAuditLog.Action.CREATE,
+            object_type="FinanceSetting", after__auto=True,
+        ).exists())
+        # Panggilan kedua idempoten: tidak ada akun ganda.
+        ensure_ledger(tenant, user=self.owner)
+        self.assertEqual(Account.objects.filter(tenant=tenant).count(), len(COA_TEMPLATE))
+
+    def test_ensure_ledger_raises_when_coa_cannot_be_auto_repaired(self):
+        tenant = self._uninitialized_tenant()
+        ensure_ledger(tenant, user=self.owner)
+        Account.objects.filter(tenant=tenant, code="1300").update(is_active=False)
+
+        with self.assertRaisesMessage(ValueError, "Buku besar belum siap"):
+            ensure_ledger(tenant, user=self.owner)
+
     def test_seed_is_idempotent_and_creates_coa_mapping_and_periods(self):
         self.assertEqual(Account.objects.filter(tenant=self.tenant).count(), len(COA_TEMPLATE))
         self.assertEqual(AccountMapping.objects.filter(tenant=self.tenant).count(), len(MAPPING_TEMPLATE))

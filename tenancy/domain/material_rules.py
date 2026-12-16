@@ -1,19 +1,8 @@
-"""Aturan pemakaian bahan yang dapat dikonfigurasi per tenant."""
+"""Jalur impor lama; gunakan ``tenancy.domain.inventory.material_rules`` untuk kode baru."""
 
-from decimal import Decimal, ROUND_HALF_UP
+from .inventory.material_rules import (
+    QUANTITY_PLACES,
+    baglog_quantity_for_material,
+)
 
-QUANTITY_PLACES = Decimal("0.0001")
-
-
-def baglog_quantity_for_material(material, baglog_count):
-    """Kembalikan jumlah otomatis, atau None jika bahan diisi manual.
-
-    Aturan disimpan pada material, bukan pada nama bahan. Tenant yang memakai
-    cincin, majun, tali, atau bahan lain dapat menandai bahannya sendiri dan
-    menentukan faktor pemakaian per baglog.
-    """
-    if material is None or not material.follows_baglog_count:
-        return None
-    return (Decimal(baglog_count) * Decimal(material.quantity_per_baglog)).quantize(
-        QUANTITY_PLACES, rounding=ROUND_HALF_UP,
-    )
+__all__ = ['QUANTITY_PLACES', 'baglog_quantity_for_material']

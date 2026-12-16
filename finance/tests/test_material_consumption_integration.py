@@ -8,9 +8,10 @@ from django.test import TestCase
 from django.utils import timezone
 
 from finance.api import post_material_consumption
-from finance.models import FinanceSetting, JournalEntry
+from finance.models import Account, FinanceSetting, JournalEntry
+from finance.services import COA_TEMPLATE
 from finance.services import close_period, get_open_period, initialize_tenant, post_journal
-from tenancy.domain.material_stock import post_material_movement
+from tenancy.domain.inventory.material_stock import post_material_movement
 from tenancy.models import (
     Material, MaterialBalance, MaterialMovement, Membership, Plan, Subscription,
     Tenant, UnitOfMeasure,
@@ -87,15 +88,11 @@ class MaterialConsumptionFinanceTests(TestCase):
         self.assertEqual(entry.status, JournalEntry.Status.POSTED)
         self.assertEqual(entry.posted_by, self.owner)
 
-    def test_consumption_without_finance_setup_keeps_stock_flow_working(self):
+    def test_stock_flow_without_finance_feature_skips_journal(self):
         other_tenant = Tenant.objects.create(
             name="Kebun Tanpa Keuangan", slug="kebun-tanpa-keuangan", status=Tenant.Status.ACTIVE,
         )
         Membership.objects.create(user=self.owner, tenant=other_tenant, role=Membership.Role.OWNER)
-        Subscription.objects.create(
-            tenant=other_tenant, plan=Plan.objects.get(code=Plan.Code.BASIC),
-            status=Subscription.Status.ACTIVE,
-        )
         unit = UnitOfMeasure.objects.create(tenant=other_tenant, code="kg", name="Kilogram")
         material = Material.objects.create(tenant=other_tenant, name="Dedak lain", unit=unit)
         MaterialBalance.objects.create(material=material)
@@ -110,11 +107,57 @@ class MaterialConsumptionFinanceTests(TestCase):
             note="Pemakaian Mixing MB-2", user=self.owner,
         )
 
+        self.assertFalse(feature_enabled(other_tenant, "finance"))
         self.assertFalse(FinanceSetting.objects.filter(tenant=other_tenant).exists())
-        self.assertTrue(feature_enabled(other_tenant, "finance"))
         material.balance.refresh_from_db()
         self.assertEqual(material.balance.on_hand, Decimal("4"))
         self.assertFalse(JournalEntry.objects.filter(tenant=other_tenant).exists())
+
+    def test_opening_auto_initializes_ledger_and_posts_journal(self):
+        other_tenant = Tenant.objects.create(
+            name="Kebun Auto Siap", slug="kebun-auto-siap", status=Tenant.Status.ACTIVE,
+        )
+        Membership.objects.create(user=self.owner, tenant=other_tenant, role=Membership.Role.OWNER)
+        Subscription.objects.create(
+            tenant=other_tenant, plan=Plan.objects.get(code=Plan.Code.BASIC),
+            status=Subscription.Status.ACTIVE,
+        )
+        unit = UnitOfMeasure.objects.create(tenant=other_tenant, code="kg", name="Kilogram")
+        material = Material.objects.create(tenant=other_tenant, name="Dedak auto", unit=unit)
+        MaterialBalance.objects.create(material=material)
+
+        self.assertFalse(FinanceSetting.objects.filter(tenant=other_tenant).exists())
+        opening = post_material_movement(
+            tenant=other_tenant, material_id=material.pk,
+            kind=MaterialMovement.Kind.OPENING, quantity=Decimal("5"),
+            unit_cost=Decimal("200"), note="Saldo awal", user=self.owner,
+        )
+
+        self.assertTrue(FinanceSetting.objects.filter(tenant=other_tenant).exists())
+        self.assertEqual(
+            Account.objects.filter(tenant=other_tenant).count(), len(COA_TEMPLATE),
+        )
+        material.balance.refresh_from_db()
+        self.assertEqual(material.balance.on_hand, Decimal("5"))
+        entry = JournalEntry.objects.get(
+            tenant=other_tenant, source_key=f"material_opening:{opening.pk}",
+        )
+        self.assertEqual(entry.status, JournalEntry.Status.POSTED)
+        lines = {line.account.code: line for line in entry.lines.select_related("account")}
+        self.assertEqual(lines["1300"].debit, Decimal("1000.00"))
+        self.assertEqual(lines["3290"].credit, Decimal("1000.00"))
+
+        consumption = post_material_movement(
+            tenant=other_tenant, material_id=material.pk,
+            kind=MaterialMovement.Kind.CONSUMPTION, quantity=Decimal("1"),
+            note="Pemakaian Mixing MB-2", user=self.owner,
+        )
+        usage = JournalEntry.objects.get(
+            tenant=other_tenant, source_key=f"material_usage:{consumption.pk}",
+        )
+        self.assertEqual(usage.status, JournalEntry.Status.POSTED)
+        material.balance.refresh_from_db()
+        self.assertEqual(material.balance.on_hand, Decimal("4"))
 
     def test_closed_period_rolls_back_consumption_and_stock(self):
         period = get_open_period(self.tenant, self.today)

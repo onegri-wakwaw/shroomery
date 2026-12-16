@@ -6,5 +6,8 @@ class TenancyConfig(AppConfig):
     name = "tenancy"
 
     def ready(self):
-        # Daftarkan invalidasi token saat kata sandi pengguna berubah.
+        # Daftarkan invalidasi token dan audit perubahan model.
         from . import signals  # noqa: F401
+        from .audit_trail import register_audit_signals
+
+        register_audit_signals()

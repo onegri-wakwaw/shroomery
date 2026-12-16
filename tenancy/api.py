@@ -5,10 +5,11 @@ from rest_framework.views import APIView
 
 from .models import Material, MaterialBalance, Membership, Tenant
 from .serializers import MaterialSerializer
+from .audit_middleware import AuditTrailAPIViewMixin
 from .services import feature_enabled
 
 
-class MaterialViewSet(viewsets.ModelViewSet):
+class MaterialViewSet(AuditTrailAPIViewMixin, viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = MaterialSerializer
 
@@ -56,7 +57,7 @@ class MaterialViewSet(viewsets.ModelViewSet):
         instance.save(update_fields=["is_active", "updated_at"])
 
 
-class TenantInfoView(APIView):
+class TenantInfoView(AuditTrailAPIViewMixin, APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):

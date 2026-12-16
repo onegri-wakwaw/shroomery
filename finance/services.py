@@ -2,7 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -10,6 +10,7 @@ from .models import (
     Account,
     AccountingPeriod,
     AccountMapping,
+    MAPPING_RULES,
     DocumentSequence,
     FinanceAuditLog,
     FinanceSetting,
@@ -127,9 +128,15 @@ def ensure_fiscal_year(tenant, year, *, user=None):
 
 
 @transaction.atomic
-def initialize_tenant(tenant, *, user=None, year=None, start_date=None):
-    """Seed COA, mapping, dan 12 periode untuk satu tenant. Idempoten."""
-    require_owner(tenant, user)
+def initialize_tenant(tenant, *, user=None, year=None, start_date=None, system=False):
+    """Seed COA, mapping, dan 12 periode untuk satu tenant. Idempoten.
+
+    ``system=True`` menandakan inisialisasi struktural otomatis (bukan aksi
+    owner); pengguna pemicu tetap dicatat pada ``updated_by``/``created_by``
+    dan audit log.
+    """
+    if not system:
+        require_owner(tenant, user)
     start_date = start_date or timezone.localdate()
     year = year or start_date.year
     setting, created = FinanceSetting.objects.get_or_create(
@@ -181,6 +188,42 @@ def initialize_tenant(tenant, *, user=None, year=None, start_date=None):
     return setting
 
 
+def ensure_ledger(tenant, *, user=None):
+    """Siapkan buku besar otomatis saat pertama kali fitur finance dipakai.
+
+    Idempoten dan murah bila ledger sudah siap. Hanya menambahkan komponen
+    template yang hilang; akun yang sudah ada tidak ditimpa sehingga
+    kustomisasi owner tetap dihormati. Bila setelah disiapkan ledger tetap
+    tidak siap (mis. akun template diubah atau dinonaktifkan owner),
+    ``ValueError`` berisi komponen yang kurang dilempar ke pemanggil agar
+    alur tulis gagal dengan pesan yang jelas, bukan jurnal hilang diam-diam.
+    """
+    from tenancy.services import feature_enabled
+
+    if not feature_enabled(tenant, "finance"):
+        return ledger_setup_status(tenant)
+    status = ledger_setup_status(tenant)
+    if status["ready"]:
+        return status
+    seeded = True
+    try:
+        setting = initialize_tenant(tenant, user=user, system=True)
+    except IntegrityError:
+        # Request lain sedang/ baru selesai menyiapkan ledger yang sama.
+        seeded = False
+        setting = get_setting(tenant)
+    if seeded and setting is not None:
+        _log(
+            tenant, user, FinanceAuditLog.Action.CREATE, setting,
+            after={"auto": True, "missing_before": status["missing"]},
+            reason="Buku besar disiapkan otomatis saat fitur keuangan pertama kali dipakai.",
+        )
+    status = ledger_setup_status(tenant)
+    if not status["ready"]:
+        raise ValueError("Buku besar belum siap: " + "; ".join(status["missing"]))
+    return status
+
+
 @transaction.atomic
 def next_document_number(tenant, doc_type, year=None):
     year = year or timezone.localdate().year
@@ -222,6 +265,86 @@ def mapping_account(tenant, key, on_date):
     if mapping is None:
         raise ValidationError(f"Mapping akun {key} belum tersedia untuk tanggal {on_date}.")
     return mapping.account
+
+
+def ledger_setup_status(tenant, *, on_date=None):
+    """Periksa komponen dasar buku besar yang diperlukan jurnal operasional."""
+    on_date = on_date or timezone.localdate()
+    missing = []
+    setting = FinanceSetting.objects.filter(tenant=tenant).first()
+    if setting is None:
+        missing.append("Pengaturan keuangan belum dibuat")
+    elif (
+        setting.accounting_basis != FinanceSetting.AccountingBasis.ACCRUAL
+        or setting.fiscal_year_start_month != 1
+        or setting.finance_start_date is None
+    ):
+        missing.append("Pengaturan keuangan belum valid")
+
+    accounts = {
+        account.code: account
+        for account in Account.objects.filter(tenant=tenant).select_related("parent")
+    }
+    invalid_accounts = []
+    for row in COA_TEMPLATE:
+        account = accounts.get(row["code"])
+        expected_parent = accounts.get(row["parent"]) if row["parent"] else None
+        expected_balance = (
+            Account.NormalBalance.DEBIT
+            if row["type"] in Account.DEBIT_TYPES
+            else Account.NormalBalance.CREDIT
+        )
+        if (
+            account is None or account.is_postable != row["postable"]
+            or account.account_type != row["type"]
+            or account.report_group != row["group"]
+            or account.is_cash_account != row["cash"]
+            or account.normal_balance != expected_balance
+            or account.parent_id != getattr(expected_parent, "pk", None)
+            or not account.is_active
+        ):
+            invalid_accounts.append(row["code"])
+    if invalid_accounts:
+        missing.append(f"COA standar belum lengkap/valid ({len(invalid_accounts)} akun)")
+
+    mappings = {}
+    for mapping in AccountMapping.objects.filter(
+        tenant=tenant, key__in=MAPPING_TEMPLATE, effective_from__lte=on_date,
+    ).filter(
+        Q(effective_to__isnull=True) | Q(effective_to__gte=on_date),
+    ).select_related("account").order_by("key", "-effective_from"):
+        mappings.setdefault(mapping.key, mapping.account)
+
+    invalid_mappings = []
+    for key in MAPPING_TEMPLATE:
+        account = mappings.get(key)
+        allowed_types, allowed_groups = MAPPING_RULES[key]
+        if (
+            account is None or account.tenant_id != tenant.pk or not account.is_active
+            or not account.is_postable or account.account_type not in allowed_types
+            or account.report_group not in allowed_groups
+            or key in {"CASH", "BANK"} and not account.is_cash_account
+        ):
+            invalid_mappings.append(key)
+    if invalid_mappings:
+        missing.append(f"Mapping akun belum lengkap/valid ({len(invalid_mappings)} mapping)")
+
+    fiscal_year = FiscalYear.objects.filter(tenant=tenant, year=on_date.year).first()
+    expected_periods = {date(on_date.year, month, 1) for month in range(1, 13)}
+    actual_periods = set()
+    if fiscal_year:
+        actual_periods = set(AccountingPeriod.objects.filter(
+            tenant=tenant, fiscal_year=fiscal_year,
+        ).values_list("period", flat=True))
+    if (
+        fiscal_year is None
+        or fiscal_year.start_date != date(on_date.year, 1, 1)
+        or fiscal_year.end_date != date(on_date.year, 12, 31)
+        or actual_periods != expected_periods
+    ):
+        missing.append(f"Tahun fiskal {on_date.year} belum memiliki 12 periode yang lengkap")
+
+    return {"ready": not missing, "missing": missing}
 
 
 def _decimal(value, field):

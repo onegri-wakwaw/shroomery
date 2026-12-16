@@ -69,7 +69,7 @@ def dashboard(request):
     recent = _paginate(movements, request, page_size=8)
     baglog_alerts = []
     if feature_enabled(tenant, "baglog-stock"):
-        from .domain.baglog_racks import baglog_readiness, baglog_stock_rows
+        from .domain.inventory.baglog import baglog_readiness, baglog_stock_rows
 
         today = timezone.localdate()
         baglog_alerts = [

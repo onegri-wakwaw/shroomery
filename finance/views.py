@@ -30,7 +30,7 @@ from .services import (
     create_journal,
     create_opening_batch,
     delete_opening_batch,
-    initialize_tenant,
+    ledger_setup_status,
     lock_opening_batch,
     mapping_account,
     post_journal,
@@ -40,13 +40,21 @@ from .services import (
 
 
 def finance_required(view_func):
-    """Login, tenant, dan entitlement fitur finance."""
+    """Login, tenant, entitlement finance, dan auto-siap buku besar."""
     @wraps(view_func)
     @login_required
     @tenant_required
     def wrapped(request, *args, **kwargs):
         if not feature_enabled(request.tenant, "finance"):
             return HttpResponseForbidden("Modul Keuangan tidak aktif untuk tenant ini.")
+        from .services import ensure_ledger
+
+        try:
+            # COA/mapping/periode disiapkan otomatis saat modul pertama dibuka;
+            # bila tetap belum siap, halaman menampilkan komponen yang kurang.
+            ensure_ledger(request.tenant, user=request.user)
+        except ValueError:
+            pass
         return view_func(request, *args, **kwargs)
     return wrapped
 
@@ -148,15 +156,19 @@ def _parse_lines(post, tenant, *, opening=False, count=8):
 def dashboard(request):
     as_of = _parse_date(request.GET.get("as_of"), timezone.localdate())
     accounts = Account.objects.filter(tenant=request.tenant)
+    setup_status = ledger_setup_status(request.tenant, on_date=as_of)
     batch = OpeningBalanceBatch.objects.filter(tenant=request.tenant).first()
     context = {
         "as_of": as_of,
+        "report_start": as_of.replace(day=1),
         "has_accounts": accounts.exists(),
+        "setup_ready": setup_status["ready"],
+        "setup_missing": setup_status["missing"],
         "batch": batch,
         "can_manage": _can_manage(request),
         "can_setup": _is_owner(request),
     }
-    if not context["has_accounts"]:
+    if not context["setup_ready"]:
         return render(request, "finance/dashboard.html", context)
     rows = account_balances(request.tenant, None, as_of)
     cash = sum((row.closing for row in rows if row.account.is_cash_account), Decimal("0"))
@@ -181,15 +193,6 @@ def _mapped_balance(tenant, rows, key, as_of):
         return Decimal("0")
     row = next((item for item in rows if item.account.pk == account.pk), None)
     return row.closing if row else Decimal("0")
-
-
-@finance_required
-@tenant_role_required(Membership.Role.OWNER)
-@require_POST
-def setup(request):
-    initialize_tenant(request.tenant, user=request.user)
-    messages.success(request, "COA, mapping, dan periode keuangan berhasil disiapkan.")
-    return redirect("finance-dashboard")
 
 
 @finance_required
@@ -251,14 +254,20 @@ def journal_create(request):
     accounts = Account.objects.filter(
         tenant=request.tenant, is_postable=True, is_active=True,
     ).order_by("code")
+    setup_status = ledger_setup_status(request.tenant)
     context = {
         "form": form,
         "accounts": accounts,
         "has_accounts": accounts.exists(),
+        "setup_ready": setup_status["ready"],
+        "setup_missing": setup_status["missing"],
         "rows": _display_rows(request.POST if request.method == "POST" else None),
         "cost_centers": JournalLine.CostCenter.choices,
     }
     if request.method == "POST":
+        if not setup_status["ready"]:
+            messages.error(request, "Jurnal belum dapat dibuat karena buku besar tenant belum siap.")
+            return render(request, "finance/journal_form.html", context)
         rows, errors = _parse_lines(request.POST, request.tenant)
         for error in errors:
             messages.error(request, error)
@@ -346,10 +355,13 @@ def _opening_context(request):
         is_active=True,
         account_type__in=[Account.Type.ASSET, Account.Type.LIABILITY, Account.Type.EQUITY],
     ).order_by("code")
+    setup_status = ledger_setup_status(request.tenant)
     return {
         "form": OpeningForm(request.POST or None),
         "accounts": accounts,
         "has_accounts": accounts.exists(),
+        "setup_ready": setup_status["ready"],
+        "setup_missing": setup_status["missing"],
         "rows": _display_rows(request.POST if request.method == "POST" else None),
         "can_manage": _is_owner(request),
     }
@@ -359,6 +371,9 @@ def _opening_context(request):
 @tenant_role_required(Membership.Role.OWNER)
 @require_POST
 def opening_create(request):
+    if not ledger_setup_status(request.tenant)["ready"]:
+        messages.error(request, "Saldo awal belum dapat dibuat karena buku besar tenant belum siap.")
+        return redirect("finance-opening")
     if OpeningBalanceBatch.objects.filter(tenant=request.tenant).exists():
         messages.error(request, "Batch saldo awal sudah ada.")
         return redirect("finance-opening")

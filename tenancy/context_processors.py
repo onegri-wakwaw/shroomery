@@ -20,6 +20,7 @@ def _get_nav_features(request, tenant):
         "production-overhead": "production-overhead",
         "hpp-report": "hpp-report",
         "finance": "finance-dashboard",
+        "audit-trail": "audit-trail",
     }
     features = Feature.objects.filter(is_active=True, parent__isnull=True).prefetch_related("children").order_by("sort_order", "name")
     nav_features = []
@@ -50,6 +51,7 @@ def shell_context(request):
         "tenant_memberships": memberships,
         "nav_features": nav_features,
         "seed_production_settings_available": bool(tenant),
+        "audit_trail_available": bool(tenant and feature_enabled(tenant, "audit-trail")),
         "seed_module_available": bool(tenant and feature_enabled(tenant, "seed-production")),
         "baglog_stock_available": bool(tenant and feature_enabled(tenant, "baglog-stock")),
         "production_baglog_available": bool(tenant and feature_enabled(tenant, "production-baglog")),

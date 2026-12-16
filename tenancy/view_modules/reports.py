@@ -12,7 +12,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from ..domain.hpp_report import build_report, month_value, parse_month, shift_month
+from ..domain.reports.hpp import build_report, month_value, parse_month, shift_month
 from ..models import Membership
 from ..services import feature_enabled
 from .access import tenant_role_required

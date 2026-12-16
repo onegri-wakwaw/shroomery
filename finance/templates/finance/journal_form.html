@@ -2,8 +2,8 @@
 {% block title %}Jurnal baru · Miselium{% endblock %}
 {% block content %}
 <div class="mb-6"><p class="text-xs text-fg-subtle">Keuangan</p><h1 class="mt-1 text-2xl font-bold tracking-tight">Jurnal baru</h1><p class="mt-1 text-sm text-fg-muted">Simpan sebagai draft, lalu owner memposting setelah rekonsiliasi.</p></div>
-{% if not has_accounts %}
-<section class="rounded-2xl border border-primary-line bg-primary-soft/70 p-6 dark:bg-primary-soft/10"><h2 class="text-lg font-bold">COA belum siap</h2><p class="mt-2 max-w-2xl text-sm text-fg-muted">Siapkan COA, mapping, dan periode lebih dulu sebelum membuat jurnal.</p><a href="{% url 'finance-dashboard' %}" class="btn-primary mt-4">Buka dashboard keuangan</a></section>
+{% if not setup_ready %}
+<section class="rounded-2xl border border-primary-line bg-primary-soft/70 p-6 dark:bg-primary-soft/10"><h2 class="text-lg font-bold">Buku besar belum siap</h2><p class="mt-2 max-w-2xl text-sm text-fg-muted">COA, mapping, dan periode fiskal disiapkan otomatis saat modul keuangan dipakai. Komponen berikut belum lengkap dan tidak dapat disiapkan otomatis:</p>{% if setup_missing %}<ul class="mt-3 list-disc space-y-1 pl-5 text-xs text-fg-muted">{% for item in setup_missing %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}<a href="{% url 'finance-dashboard' %}" class="btn-primary mt-4">Buka dashboard keuangan</a></section>
 {% else %}
 <dialog id="journal-modal" class="mp-form-dialog" data-open-on-load="true" aria-labelledby="journal-title">
   <form method="post" action="{% url 'finance-journal-create' %}" class="mp-form-dialog__body">{% csrf_token %}

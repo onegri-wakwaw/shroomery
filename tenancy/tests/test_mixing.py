@@ -6,8 +6,34 @@ from .base import *  # noqa: F401,F403
 
 class MixingTests(_TenantApplicationTestCase):
 
+    def test_shared_dynamic_row_validation_adds_context_and_reports_duplicate_material(self):
+        from ..forms.production.mixing import MixingBatchForm, MixingRecipeForm
+
+        _, material = self._make_mixing_recipe()
+        recipe_form = MixingRecipeForm(data={
+            "name": "Resep Uji", "standard_baglog_count": "35",
+            "reference_material_id": str(material.pk),
+            "material_id_1": str(material.pk), "material_qty_1": "2",
+            "material_id_2": "", "material_qty_2": "1",
+        }, tenant=self.tenant)
+        self.assertFalse(recipe_form.is_valid())
+        self.assertIn("Baris 2: Pilih bahan untuk baris ini.", recipe_form.errors["material_id_2"])
+
+        batch_form = MixingBatchForm(data={
+            "process_date": timezone.localdate().isoformat(),
+            "estimated_baglog_count": "35",
+            "material_id_1": str(material.pk), "material_qty_1": "2",
+            "material_id_2": str(material.pk), "material_qty_2": "3",
+        }, tenant=self.tenant)
+        self.assertFalse(batch_form.is_valid())
+        self.assertIn(
+            f"{material.name}: bahan tidak boleh dipilih lebih dari satu kali.",
+            batch_form.non_field_errors(),
+        )
+        self.assertEqual(len(batch_form.material_lines), 1)
+
     def test_mixing_material_filter_matches_all_requested_criteria_and_tenant(self):
-        from ..domain.material_filters import mixing_recipe_materials
+        from ..domain.inventory.material_filters import mixing_recipe_materials
 
         baglog = self.tenant.material_uses.create(code="baglog", name="Baglog")
         both = self.tenant.material_uses.create(code="both", name="Keduanya")
@@ -170,6 +196,99 @@ class MixingTests(_TenantApplicationTestCase):
         without_machine = MixingBatch.objects.exclude(pk=batch.pk).get()
         self.assertEqual(without_machine.machine_overhead, Decimal("0.0000"))
 
+    def test_ready_mixing_machines_create_energy_snapshots_and_consume_stock_atomically(self):
+        from ..models import EnergyType, EnergyTypeRate, ProductionMachineCategory
+
+        version, material = self._make_mixing_recipe()
+        MaterialBalance.objects.create(
+            material=material, on_hand=Decimal("10"),
+            average_unit_cost=Decimal("3000"), inventory_value=Decimal("30000"),
+        )
+        energy_unit = UnitOfMeasure.objects.create(tenant=self.tenant, code="kWh", name="Kilowatt jam")
+        stock_material = create_material(
+            tenant=self.tenant, name="Energi mixer", kind=Material.Kind.ENERGY, unit=energy_unit,
+        )
+        MaterialBalance.objects.create(
+            material=stock_material, on_hand=Decimal("10"),
+            average_unit_cost=Decimal("40"), inventory_value=Decimal("400"),
+        )
+        category = ProductionMachineCategory.objects.create(
+            tenant=self.tenant, name="Mixer terpetakan", process_function=ProductionMachineCategory.ProcessFunction.MIXING,
+        )
+        tariff_energy = EnergyType.objects.create(
+            tenant=self.tenant, code="listrik-mixer", name="Listrik mixer", unit="kWh",
+            price_label="Rp/kWh", cost_method=EnergyType.CostMethod.TARIFF,
+        )
+        EnergyTypeRate.objects.create(
+            tenant=self.tenant, energy_type=tariff_energy, rate_per_unit=Decimal("200"),
+            effective_from=timezone.localdate(),
+        )
+        stock_energy = EnergyType.objects.create(
+            tenant=self.tenant, code="energi-stok-mixer", name="Energi stok mixer", unit="kWh",
+            price_label="Rp/kWh", cost_method=EnergyType.CostMethod.STOCK_MATERIAL,
+            material=stock_material,
+        )
+        tariff_machine = ProductionMachine.objects.create(
+            tenant=self.tenant, name="Mixer tarif siap", category=ProductionMachine.Category.MIXER,
+            category_config=category, configuration_status=ProductionMachine.ConfigurationStatus.READY,
+            energy_mode=ProductionMachine.EnergyMode.TARIFF, energy_type_config=tariff_energy,
+            energy_consumption_per_hour=Decimal("1.25"), throughput_baglogs_per_hour=Decimal("500"),
+        )
+        stock_machine = ProductionMachine.objects.create(
+            tenant=self.tenant, name="Mixer stok siap", category=ProductionMachine.Category.MIXER,
+            category_config=category, configuration_status=ProductionMachine.ConfigurationStatus.READY,
+            energy_mode=ProductionMachine.EnergyMode.STOCK_MATERIAL, energy_type_config=stock_energy,
+            energy_consumption_per_hour=Decimal("0.5"), throughput_baglogs_per_hour=Decimal("500"),
+        )
+
+        self.client.force_login(self.owner)
+        response = self.client.post("/production/baglog/mixing/", {
+            "action": "save_batch", "process_date": timezone.localdate().isoformat(),
+            "recipe_version_id": str(version.pk), "material_id_1": str(material.pk),
+            "material_qty_1": "5", "machine_ids": [str(tariff_machine.pk), str(stock_machine.pk)],
+        })
+        self.assertEqual(response.status_code, 302, response.context["batch_form"].errors.as_json() if response.context else response.content[:2000])
+        batch = MixingBatch.objects.get(tenant=self.tenant)
+        self.assertEqual(batch.machine_overhead, Decimal("27.0000"))
+        self.assertEqual(batch.total_cost, Decimal("15027.0000"))
+        usages = {usage.machine_id: usage for usage in batch.machine_usages.all()}
+        self.assertEqual(set(usages), {tariff_machine.pk, stock_machine.pk})
+        self.assertEqual(usages[tariff_machine.pk].energy_quantity, Decimal("0.1250"))
+        self.assertEqual(usages[tariff_machine.pk].total_cost, Decimal("25.0000"))
+        self.assertEqual(usages[stock_machine.pk].energy_quantity, Decimal("0.0500"))
+        self.assertEqual(usages[stock_machine.pk].total_cost, Decimal("2.0000"))
+        self.assertEqual(MaterialBalance.objects.get(material=stock_material).on_hand, Decimal("9.9500"))
+        movement = MaterialMovement.objects.get(material=stock_material, kind=MaterialMovement.Kind.CONSUMPTION)
+        self.assertEqual(movement.quantity_delta, Decimal("-0.0500"))
+        self.assertEqual(usages[stock_machine.pk].material_movement_id, movement.pk)
+
+    def test_mixing_rejects_partially_mapped_machine_without_writes(self):
+        from ..models import ProductionMachineCategory
+
+        version, material = self._make_mixing_recipe()
+        MaterialBalance.objects.create(
+            material=material, on_hand=Decimal("10"),
+            average_unit_cost=Decimal("3000"), inventory_value=Decimal("30000"),
+        )
+        category = ProductionMachineCategory.objects.create(
+            tenant=self.tenant, name="Kategori mixer belum siap",
+            process_function=ProductionMachineCategory.ProcessFunction.MIXING,
+        )
+        machine = ProductionMachine.objects.create(
+            tenant=self.tenant, name="Mixer belum siap", category=ProductionMachine.Category.MIXER,
+            category_config=category,
+        )
+        self.client.force_login(self.owner)
+        response = self.client.post("/production/baglog/mixing/", {
+            "action": "save_batch", "process_date": timezone.localdate().isoformat(),
+            "recipe_version_id": str(version.pk), "material_id_1": str(material.pk),
+            "material_qty_1": "5", "machine_ids": [str(machine.pk)],
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Mesin belum dipetakan dan tidak dapat dipakai", html=False)
+        self.assertFalse(MixingBatch.objects.filter(tenant=self.tenant).exists())
+        self.assertFalse(machine.usages.exists())
+
     def test_mixing_batch_manual_mode_requires_estimate_and_saves_without_recipe(self):
         _, material = self._make_mixing_recipe()
         MaterialBalance.objects.create(
@@ -234,7 +353,7 @@ class MixingTests(_TenantApplicationTestCase):
         self.assertEqual(second_logging.log_number, f"LG-{date_suffix}-02")
 
         steamer = self._make_steamer(capacity=10)
-        from ..domain.sterilization_runs import create_sterilization_run
+        from ..domain.production.sterilization import create_sterilization_run
         first_run = create_sterilization_run(
             tenant=self.tenant, user=self.owner, process_date=process_date,
             machine_id=steamer.pk, reject_count=0,

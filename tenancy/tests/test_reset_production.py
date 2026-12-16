@@ -4,7 +4,7 @@ from io import StringIO
 from django.core.management import call_command
 from django.test import TestCase
 
-from ..domain.material_stock import post_material_movement
+from ..domain.inventory.material_stock import post_material_movement
 from ..models import (
     BaglogLogging,
     BaglogRackStockMovement,

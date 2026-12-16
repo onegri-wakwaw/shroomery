@@ -8,7 +8,7 @@ from django.utils import timezone
 from finance.api import post_material_receipt, post_purchase_payment
 from finance.models import Account, FinanceSetting, JournalEntry
 from finance.services import close_period, get_open_period, initialize_tenant, post_journal
-from tenancy.domain.purchases import (
+from tenancy.domain.inventory.material_purchases import (
     create_purchase_draft, pay_purchase, purchase_remaining, receive_purchase,
 )
 from tenancy.models import (
@@ -125,15 +125,11 @@ class PurchaseFinanceIntegrationTests(TestCase):
         self.assertEqual(entry.status, JournalEntry.Status.POSTED)
         self.assertEqual(entry.posted_by, self.owner)
 
-    def test_receipt_without_finance_setup_keeps_stock_flow_working(self):
+    def test_receipt_without_finance_feature_keeps_stock_flow_working(self):
         other_tenant = Tenant.objects.create(
             name="Kebun Tanpa Keuangan", slug="kebun-tanpa-keuangan", status=Tenant.Status.ACTIVE,
         )
         Membership.objects.create(user=self.owner, tenant=other_tenant, role=Membership.Role.OWNER)
-        Subscription.objects.create(
-            tenant=other_tenant, plan=Plan.objects.get(code=Plan.Code.BASIC),
-            status=Subscription.Status.ACTIVE,
-        )
         unit = UnitOfMeasure.objects.create(tenant=other_tenant, code="kg", name="Kilogram")
         material = Material.objects.create(tenant=other_tenant, name="Dedak lain", unit=unit)
         MaterialBalance.objects.create(material=material)
@@ -143,13 +139,45 @@ class PurchaseFinanceIntegrationTests(TestCase):
             line_data=[{"material": material, "quantity": Decimal("2"), "unit_cost": Decimal("500")}],
         )
 
-        self.assertFalse(FinanceSetting.objects.filter(tenant=other_tenant).exists())
-        self.assertTrue(feature_enabled(other_tenant, "finance"))
+        self.assertFalse(feature_enabled(other_tenant, "finance"))
         receive_purchase(tenant=other_tenant, purchase_id=purchase.pk, user=self.owner)
 
+        self.assertFalse(FinanceSetting.objects.filter(tenant=other_tenant).exists())
         material.balance.refresh_from_db()
         self.assertEqual(material.balance.on_hand, Decimal("2"))
         self.assertFalse(JournalEntry.objects.filter(tenant=other_tenant).exists())
+
+    def test_receipt_auto_initializes_ledger_and_posts_journal(self):
+        other_tenant = Tenant.objects.create(
+            name="Kebun Auto Jurnal", slug="kebun-auto-jurnal", status=Tenant.Status.ACTIVE,
+        )
+        Membership.objects.create(user=self.owner, tenant=other_tenant, role=Membership.Role.OWNER)
+        Subscription.objects.create(
+            tenant=other_tenant, plan=Plan.objects.get(code=Plan.Code.BASIC),
+            status=Subscription.Status.ACTIVE,
+        )
+        unit = UnitOfMeasure.objects.create(tenant=other_tenant, code="kg", name="Kilogram")
+        material = Material.objects.create(tenant=other_tenant, name="Dedak auto", unit=unit)
+        MaterialBalance.objects.create(material=material)
+        purchase = create_purchase_draft(
+            tenant=other_tenant, user=self.owner, purchase_date=self.today,
+            supplier=None, payment_type="cash", extra_cost=Decimal("0"), note="",
+            line_data=[{"material": material, "quantity": Decimal("2"), "unit_cost": Decimal("500")}],
+        )
+
+        self.assertFalse(FinanceSetting.objects.filter(tenant=other_tenant).exists())
+        receive_purchase(tenant=other_tenant, purchase_id=purchase.pk, user=self.owner)
+
+        self.assertTrue(FinanceSetting.objects.filter(tenant=other_tenant).exists())
+        entry = JournalEntry.objects.get(
+            tenant=other_tenant, source_key=f"purchase:{purchase.pk}",
+        )
+        self.assertEqual(entry.status, JournalEntry.Status.POSTED)
+        lines = {line.account.code: line for line in entry.lines.select_related("account")}
+        self.assertEqual(lines["1300"].debit, Decimal("1000.00"))
+        self.assertEqual(lines["1100"].credit, Decimal("1000.00"))
+        material.balance.refresh_from_db()
+        self.assertEqual(material.balance.on_hand, Decimal("2"))
 
     def test_closed_period_rolls_back_receipt_and_stock(self):
         purchase = self._draft(payment_type="cash")
@@ -275,16 +303,12 @@ class PurchaseFinanceIntegrationTests(TestCase):
             )
         self.assertFalse(MaterialPurchasePayment.objects.exists())
 
-    def test_payment_without_finance_setup_keeps_working(self):
+    def test_payment_without_finance_feature_keeps_working(self):
         other = Tenant.objects.create(
             name="Kebun Tanpa Jurnal", slug="kebun-tanpa-jurnal",
             status=Tenant.Status.ACTIVE,
         )
         Membership.objects.create(user=self.owner, tenant=other, role=Membership.Role.OWNER)
-        Subscription.objects.create(
-            tenant=other, plan=Plan.objects.get(code=Plan.Code.BASIC),
-            status=Subscription.Status.ACTIVE,
-        )
         unit = UnitOfMeasure.objects.create(tenant=other, code="kg", name="Kilogram")
         material = Material.objects.create(tenant=other, name="Dedak lain", unit=unit)
         MaterialBalance.objects.create(material=material)
@@ -301,7 +325,47 @@ class PurchaseFinanceIntegrationTests(TestCase):
         )
 
         self.assertEqual(payment.amount, Decimal("500.00"))
+        self.assertFalse(FinanceSetting.objects.filter(tenant=other).exists())
         self.assertFalse(JournalEntry.objects.filter(tenant=other).exists())
+
+    def test_payment_auto_initializes_ledger_and_posts_journal(self):
+        other = Tenant.objects.create(
+            name="Kebun Auto Bayar", slug="kebun-auto-bayar",
+            status=Tenant.Status.ACTIVE,
+        )
+        Membership.objects.create(user=self.owner, tenant=other, role=Membership.Role.OWNER)
+        Subscription.objects.create(
+            tenant=other, plan=Plan.objects.get(code=Plan.Code.BASIC),
+            status=Subscription.Status.ACTIVE,
+        )
+        unit = UnitOfMeasure.objects.create(tenant=other, code="kg", name="Kilogram")
+        material = Material.objects.create(tenant=other, name="Dedak auto", unit=unit)
+        MaterialBalance.objects.create(material=material)
+        purchase = create_purchase_draft(
+            tenant=other, user=self.owner, purchase_date=self.today,
+            supplier=None, payment_type="credit", extra_cost=Decimal("0"), note="",
+            line_data=[{"material": material, "quantity": Decimal("2"), "unit_cost": Decimal("500")}],
+        )
+        receive_purchase(tenant=other, purchase_id=purchase.pk, user=self.owner)
+
+        payment = pay_purchase(
+            tenant=other, purchase_id=purchase.pk, user=self.owner,
+            payment_date=self.today, amount=Decimal("500"),
+        )
+
+        self.assertEqual(payment.amount, Decimal("500.00"))
+        self.assertTrue(FinanceSetting.objects.filter(tenant=other).exists())
+        receipt = JournalEntry.objects.get(
+            tenant=other, source_key=f"purchase:{purchase.pk}",
+        )
+        self.assertEqual(receipt.status, JournalEntry.Status.POSTED)
+        entry = JournalEntry.objects.get(
+            tenant=other, source_key=f"purchase_payment:{payment.pk}",
+        )
+        self.assertEqual(entry.status, JournalEntry.Status.POSTED)
+        lines = {line.account.code: line for line in entry.lines.select_related("account")}
+        self.assertEqual(lines["2100"].debit, Decimal("500.00"))
+        self.assertEqual(lines["1100"].credit, Decimal("500.00"))
 
     def test_closed_period_rolls_back_payment(self):
         purchase = self._credit_purchase()

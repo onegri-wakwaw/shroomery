@@ -62,6 +62,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "tenancy.middleware.TenantContextMiddleware",
+    "tenancy.audit_middleware.AuditRequestMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -143,7 +144,7 @@ USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATIC_VERSION = os.getenv("STATIC_VERSION", "20261130c")
+STATIC_VERSION = os.getenv("STATIC_VERSION", "20261205b")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
