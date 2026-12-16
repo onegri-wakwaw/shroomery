@@ -1,0 +1,109 @@
+{% extends 'portal/base.html' %}
+{% load number_format %}
+{% block title %}Stok jamur · Portal Pelanggan Miselium{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <p class="text-xs text-fg-subtle">{{ tenant.name }}</p>
+  <h1 class="mt-1 text-2xl font-bold tracking-tight">Stok jamur segar</h1>
+  <p class="mt-1 text-sm text-fg-muted">Jumlah kg yang tersedia per jenis. Pesanan langsung menjadi tagihan.</p>
+</div>
+
+<section class="grid gap-4 sm:grid-cols-3">
+  <article class="rounded-2xl border border-line bg-surface-raised p-4">
+    <p class="text-xs font-medium text-fg-muted">Jenis tersedia</p>
+    <p class="mt-2 text-2xl font-bold">{{ stock_rows|length|angka_ringkas }}</p>
+    <p class="mt-1 text-xs text-fg-subtle">jenis jamur dengan stok</p>
+  </article>
+  <article class="rounded-2xl border border-line bg-surface-raised p-4">
+    <p class="text-xs font-medium text-fg-muted">Total tersedia</p>
+    <p class="mt-2 text-2xl font-bold">{{ total_kg|angka_ringkas }}</p>
+    <p class="mt-1 text-xs text-fg-subtle">kg siap dipesan</p>
+  </article>
+  <article class="rounded-2xl border border-line bg-surface-raised p-4">
+    <p class="text-xs font-medium text-fg-muted">Minimum pembelian</p>
+    <p class="mt-2 text-2xl font-bold">0,1</p>
+    <p class="mt-1 text-xs text-fg-subtle">kg per jenis jamur</p>
+  </article>
+</section>
+
+<section class="mt-7">
+  <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h2 class="text-base font-bold">Daftar jenis jamur</h2>
+      <p class="mt-1 text-xs text-fg-muted">Harga memakai harga daftar tenant atau harga khusus untuk Anda.</p>
+    </div>
+    {% if stock_rows %}<button type="button" class="btn-primary" data-modal-open="portal-purchase-modal">{% include 'tenancy/partials/icon.html' with name='cart' size='h-4 w-4' %} Beli jamur</button>{% endif %}
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Jenis jamur</th><th>Tersedia</th><th>Harga/kg</th><th class="text-right">Aksi</th></tr></thead>
+      <tbody>
+        {% for row in stock_rows %}
+          <tr>
+            <td class="font-semibold">{{ row.variety.name }}</td>
+            <td>{{ row.available_kg|angka_ringkas }} kg</td>
+            <td>{% if row.price_per_kg is not None %}{{ row.price_per_kg|rupiah }}{% else %}<span class="text-fg-subtle">Belum diatur</span>{% endif %}</td>
+            <td class="text-right">
+              {% if row.can_order %}<button type="button" class="font-semibold text-primary hover:underline" data-modal-open="portal-purchase-modal">Pesan</button>
+              {% else %}<span class="text-fg-subtle">Belum bisa dipesan</span>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="py-10 text-center text-fg-subtle">Belum ada jamur segar yang tersedia saat ini.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<dialog id="portal-purchase-modal" class="mp-form-dialog" aria-labelledby="portal-purchase-title"{% if modal_open %} data-open-on-load="true"{% endif %}>
+  <form method="post" class="mp-form-dialog__form" aria-label="Pesan jamur segar">{% csrf_token %}
+    <header class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="portal-purchase-title" class="text-lg font-bold">Pesan jamur segar</h2>
+        <p class="mt-1 text-sm text-fg-muted">Isi kg per jenis. Minimal 0,1 kg dan maksimal stok tersedia.</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
+    {% if form.non_field_errors %}<div class="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700" role="alert">{{ form.non_field_errors.0 }}</div>{% endif %}
+    {% if not stock_rows %}
+      <p class="text-sm text-fg-muted">Belum ada jenis jamur yang bisa dipesan saat ini.</p>
+    {% else %}
+      <div class="mb-4 space-y-3">
+        {% for row in stock_rows %}
+          {% with field=form|form_field:row.field_key %}
+            <div>
+              <label for="{{ field.id_for_label }}" class="mb-1.5 block text-xs font-semibold text-fg-muted">{{ row.variety.name }} <span class="font-normal text-fg-subtle">(tersedia {{ row.available_kg|angka_ringkas }} kg)</span></label>
+              {{ field }}
+              {% for error in field.errors %}<p class="mt-1 text-xs text-rose-600" role="alert">{{ error }}</p>{% endfor %}
+            </div>
+          {% endwith %}
+        {% endfor %}
+      </div>
+      <div class="mb-4">
+        <span class="mb-1.5 block text-xs font-semibold text-fg-muted">Cara bayar</span>
+        <div class="grid gap-2">
+          {% for radio in form.payment_method %}
+            <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3 text-sm hover:border-primary">
+              <span class="mt-0.5">{{ radio.tag }}</span>
+              <span class="font-semibold">{{ radio.choice_label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+        {% for error in form.payment_method.errors %}<p class="mt-1 text-xs text-rose-600" role="alert">{{ error }}</p>{% endfor %}
+      </div>
+      <div class="mb-4">
+        <label for="{{ form.note.id_for_label }}" class="mb-1.5 block text-xs font-semibold text-fg-muted">Catatan (opsional)</label>
+        {{ form.note }}
+        {% for error in form.note.errors %}<p class="mt-1 text-xs text-rose-600" role="alert">{{ error }}</p>{% endfor %}
+      </div>
+    {% endif %}
+    </div>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-primary" {% if not stock_rows %}disabled{% endif %}>Buat tagihan</button>
+    </footer>
+  </form>
+</dialog>
+{% endblock %}

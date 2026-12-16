@@ -24,6 +24,7 @@ from ...models import (
     Tenant,
     TenantCustomer,
 )
+from .notifications import notify_access_decided
 
 # Status yang boleh dilawan pelanggan saat meminta akses ulang.
 _REQUESTABLE_STATUSES = {
@@ -105,6 +106,36 @@ def portal_accesses_for_customer(customer):
         .select_related("tenant")
         .order_by("tenant__name")
     )
+
+
+def approved_tenant_accesses(customer):
+    """Akses portal yang sudah disetujui untuk satu pelanggan."""
+    return [
+        access for access in portal_accesses_for_customer(customer)
+        if access.status == PortalTenantAccess.Status.APPROVED
+    ]
+
+
+def resolve_portal_tenant(customer, tenant_id=None):
+    """Tenant yang dipakai pelanggan di portal.
+
+    Hanya tenant dengan akses ``approved`` yang bisa dipilih. Bila
+    ``tenant_id`` tidak tersedia atau tidak lagi disetujui, memakai tenant
+    approved pertama (diurutkan nama tenant).
+    """
+    accesses = approved_tenant_accesses(customer)
+    if tenant_id:
+        try:
+            wanted = int(tenant_id)
+        except (TypeError, ValueError):
+            wanted = None
+        if wanted is not None:
+            for access in accesses:
+                if access.tenant_id == wanted:
+                    return access.tenant
+    if accesses:
+        return accesses[0].tenant
+    return None
 
 
 def request_tenant_access(*, customer, tenant_slug, note=""):
@@ -221,12 +252,18 @@ def _ensure_customer_link(tenant, access, user):
         link.save(update_fields=["is_buyer", "is_active", "updated_at"])
 
 
+def _after_approve(tenant, access, user):
+    """Siapkan tautan pelanggan lalu kabari pelanggan lewat notifikasi."""
+    _ensure_customer_link(tenant, access, user)
+    notify_access_decided(tenant, access, approved=True)
+
+
 def approve_portal_access(*, tenant, access_id, user, note=""):
     """Setujui akses portal pelanggan; tautan Customer dibuat/aktifkan."""
     return _decide_access(
         tenant=tenant, access_id=access_id, user=user,
         status=PortalTenantAccess.Status.APPROVED, note=note,
-        after=lambda access: _ensure_customer_link(tenant, access, user),
+        after=lambda access: _after_approve(tenant, access, user),
     )
 
 
@@ -239,7 +276,7 @@ def restore_portal_access(*, tenant, access_id, user, note=""):
             PortalTenantAccess.Status.REJECTED,
             PortalTenantAccess.Status.REVOKED,
         },
-        after=lambda access: _ensure_customer_link(tenant, access, user),
+        after=lambda access: _after_approve(tenant, access, user),
     )
 
 
@@ -249,6 +286,7 @@ def reject_portal_access(*, tenant, access_id, user, note=""):
         tenant=tenant, access_id=access_id, user=user,
         status=PortalTenantAccess.Status.REJECTED, note=note,
         allowed_statuses={PortalTenantAccess.Status.PENDING},
+        after=lambda access: notify_access_decided(tenant, access, approved=False),
     )
 
 

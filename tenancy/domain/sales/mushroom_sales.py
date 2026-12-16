@@ -382,11 +382,23 @@ def invoice_balance(invoice):
 
 
 @transaction.atomic
-def create_mushroom_invoice(*, tenant, user, customer_id, invoice_date, lines, note=""):
+def create_mushroom_invoice(
+    *,
+    tenant,
+    user,
+    customer_id,
+    invoice_date,
+    lines,
+    note="",
+    source=MushroomInvoice.Source.TENANT,
+    payment_method=MushroomInvoice.PaymentMethod.TRANSFER,
+):
     """Terbitkan tagihan jamur langsung; baris memakai snapshot HPP lot.
 
     ``lines`` berisi dict: ``allocation_id``, ``quantity_kg``, dan opsional
-    ``unit_price`` (override harga daftar).
+    ``unit_price`` (override harga daftar). ``source`` menandai asal tagihan
+    (``tenant`` atau ``portal``) dan ``payment_method`` cara bayarnya; keduanya
+    tidak mengubah snapshot biaya.
     """
     Tenant.objects.select_for_update(of=("self",)).get(pk=tenant.pk)
     customer = TenantCustomer.objects.select_for_update(of=("self",)).filter(
@@ -454,6 +466,7 @@ def create_mushroom_invoice(*, tenant, user, customer_id, invoice_date, lines, n
     invoice = MushroomInvoice(
         tenant=tenant, customer=customer, invoice_date=invoice_date,
         total=total, note=note, created_by=user,
+        source=source, payment_method=payment_method,
     )
     invoice.save()
     final_months = final_fruiting_months(tenant)

@@ -63,12 +63,13 @@
 
   <div id="mushroom-invoices-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="mushroom-invoices-tab" x-show="activeTab === 'invoices'" x-cloak>
     <table class="data-table">
-      <thead><tr><th>Tanggal / Nomor</th><th>Pelanggan</th><th>Rincian</th><th class="text-right">Total</th><th class="text-right">HPP awal</th><th class="text-right">Late cost</th><th class="text-right">Margin</th><th class="text-right">Dibayar</th><th class="text-right">Sisa</th><th>Status</th></tr></thead>
+      <thead><tr><th>Tanggal / Nomor</th><th>Pelanggan</th><th>Sumber</th><th>Rincian</th><th class="text-right">Total</th><th class="text-right">HPP awal</th><th class="text-right">Late cost</th><th class="text-right">Margin</th><th class="text-right">Dibayar</th><th class="text-right">Sisa</th><th>Status</th></tr></thead>
       <tbody>
         {% for invoice in invoices %}
           <tr>
             <td><span class="block font-semibold">{{ invoice.invoice_number }}</span><span class="text-xs text-fg-muted">{{ invoice.invoice_date|date:"d M Y" }}</span></td>
             <td>{{ invoice.customer.customer.name }}</td>
+            <td>{% if invoice.source == 'portal' %}<span class="rounded-full bg-primary-soft px-2 py-1 text-[10px] font-semibold text-primary">Portal</span>{% else %}<span class="rounded-full bg-surface-muted px-2 py-1 text-[10px] font-semibold text-fg-muted">Workspace</span>{% endif %}</td>
             <td>{% for line in invoice.lines.all %}<span class="block">{{ line.variety.name }} · lot {{ line.allocation.lot_number|default:"—" }} ({{ line.quantity_kg|angka_ringkas }} kg)</span>{% endfor %}</td>
             <td class="text-right font-semibold">{{ invoice.total|rupiah }}</td>
             <td class="text-right"><span class="block">{{ invoice.cogs_base|rupiah }}</span><span class="text-xs text-fg-subtle">HPP {{ invoice.cost_status_label|lower }}</span></td>
@@ -79,7 +80,7 @@
             <td>{{ invoice.payment_status }}</td>
           </tr>
         {% empty %}
-          <tr><td colspan="10" class="py-10 text-center text-fg-subtle">Belum ada tagihan jamur segar.</td></tr>
+          <tr><td colspan="11" class="py-10 text-center text-fg-subtle">Belum ada tagihan jamur segar.</td></tr>
         {% endfor %}
       </tbody>
     </table>

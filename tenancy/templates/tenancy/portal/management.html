@@ -12,18 +12,19 @@
   {% include 'tenancy/partials/metric.html' with label='Permintaan menunggu' value=pending_accesses|length detail='Belum diputuskan tenant' icon='bell' %}
   {% include 'tenancy/partials/metric.html' with label='Pelanggan portal' value=approved_accesses|length detail='Akses aktif' icon='customer' %}
   {% include 'tenancy/partials/metric.html' with label='Akses nonaktif' value=inactive_accesses|length detail='Ditolak atau dicabut' icon='alert' %}
-  {% include 'tenancy/partials/metric.html' with label='Total permintaan' value=access_total detail='Seluruh riwayat akses' icon='receipt' %}
+  {% include 'tenancy/partials/metric.html' with label='Tagihan portal' value=portal_invoices|length detail='Pembelian dari portal' icon='receipt' %}
 </section>
 
 <section class="mt-7" x-data="{activeTab: 'pending'}">
   <div class="mb-3">
     <h2 class="text-base font-bold">Akses Pelanggan</h2>
-    <p class="mt-1 text-xs text-fg-muted">Pilih tab untuk melihat permintaan, pelanggan aktif, dan akses nonaktif.</p>
+    <p class="mt-1 text-xs text-fg-muted">Pilih tab untuk melihat permintaan, pelanggan aktif, akses nonaktif, dan tagihan portal.</p>
   </div>
   <div class="border-b border-line" role="tablist" aria-label="Akses pelanggan portal">
     <button id="portal-pending-tab" class="tab-button" type="button" role="tab" aria-controls="portal-pending-panel" :aria-selected="activeTab === 'pending'" :tabindex="activeTab === 'pending' ? 0 : -1" @click="activeTab = 'pending'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Menunggu <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ pending_accesses|length|angka_ringkas }}</span></button>
     <button id="portal-approved-tab" class="tab-button" type="button" role="tab" aria-controls="portal-approved-panel" :aria-selected="activeTab === 'approved'" :tabindex="activeTab === 'approved' ? 0 : -1" @click="activeTab = 'approved'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Akses aktif <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ approved_accesses|length|angka_ringkas }}</span></button>
     <button id="portal-inactive-tab" class="tab-button" type="button" role="tab" aria-controls="portal-inactive-panel" :aria-selected="activeTab === 'inactive'" :tabindex="activeTab === 'inactive' ? 0 : -1" @click="activeTab = 'inactive'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Nonaktif <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ inactive_accesses|length|angka_ringkas }}</span></button>
+    <button id="portal-invoices-tab" class="tab-button" type="button" role="tab" aria-controls="portal-invoices-panel" :aria-selected="activeTab === 'invoices'" :tabindex="activeTab === 'invoices' ? 0 : -1" @click="activeTab = 'invoices'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Tagihan portal <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ portal_invoices|length|angka_ringkas }}</span></button>
   </div>
 
   <div id="portal-pending-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="portal-pending-tab" x-show="activeTab === 'pending'" x-cloak>
@@ -99,28 +100,52 @@
       </tbody>
     </table>
   </div>
+  <div id="portal-invoices-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="portal-invoices-tab" x-show="activeTab === 'invoices'" x-cloak>
+    <table class="data-table">
+      <thead><tr><th>Nomor</th><th>Pelanggan</th><th>Tanggal</th><th>Cara bayar</th><th>Total</th><th class="text-right">Status</th></tr></thead>
+      <tbody>
+        {% for row in portal_invoices %}
+          <tr>
+            <td class="font-semibold">{{ row.invoice.invoice_number }}</td>
+            <td>{{ row.invoice.customer.customer.name }}</td>
+            <td>{{ row.invoice.invoice_date|date:"d M Y" }}</td>
+            <td>{{ row.invoice.get_payment_method_display }}</td>
+            <td>{{ row.invoice.total|rupiah }}</td>
+            <td class="text-right">
+              {% if row.balance <= 0 %}<span class="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700">Lunas</span>
+              {% else %}<span class="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Belum dibayar</span>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="py-10 text-center text-fg-subtle">Belum ada tagihan dari portal.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 
 {% if can_manage %}
 <dialog id="portal-access-action-modal" class="mp-form-dialog" aria-labelledby="portal-access-action-title">
-  <form method="post" class="mp-form-dialog__body">{% csrf_token %}
+  <form method="post" class="mp-form-dialog__form" aria-label="Konfirmasi akses portal">{% csrf_token %}
     <input type="hidden" name="action" id="portal-access-action-input" value="approve">
     <input type="hidden" name="access_id" id="portal-access-id-input" value="">
-    <div class="mp-form-dialog__header" data-modal-header>
+    <header class="mp-form-dialog__header" data-modal-header>
       <div>
         <h2 id="portal-access-action-title" class="text-lg font-bold">Konfirmasi akses portal</h2>
         <p class="mt-1 text-sm text-fg-muted" id="portal-access-action-description">Pelanggan dapat memakai portal tenant ini setelah disetujui.</p>
       </div>
-      <button type="button" class="mp-form-dialog__close" aria-label="Tutup" onclick="this.closest('dialog').close()">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
+      <div class="mb-4">
+        <label for="portal-access-note" class="mb-1.5 block text-xs font-semibold text-fg-muted">Catatan (opsional)</label>
+        <textarea id="portal-access-note" name="note" rows="2" maxlength="240" class="form-field" placeholder="Contoh: pelanggan langganan, order rutin"></textarea>
+      </div>
     </div>
-    <div class="mb-4">
-      <label for="portal-access-note" class="mb-1.5 block text-xs font-semibold text-fg-muted">Catatan (opsional)</label>
-      <textarea id="portal-access-note" name="note" rows="2" maxlength="240" class="form-field" placeholder="Contoh: pelanggan langganan, order rutin"></textarea>
-    </div>
-    <div class="mp-form-dialog__footer" data-modal-footer>
-      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Batal</button>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
       <button type="submit" class="btn-primary" id="portal-access-action-submit">Setujui</button>
-    </div>
+    </footer>
   </form>
 </dialog>
 {% endif %}

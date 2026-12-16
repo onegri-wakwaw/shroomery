@@ -2296,7 +2296,22 @@ class MushroomSalePrice(models.Model):
 
 
 class MushroomInvoice(models.Model):
-    """Tagihan penjualan jamur segar; terbit langsung tanpa pesanan (Q9)."""
+    """Tagihan penjualan jamur segar; terbit langsung tanpa pesanan (Q9).
+
+    ``source`` menandai asal tagihan: ``tenant`` (dibuat staf tenant di
+    workspace) atau ``portal`` (dibuat pelanggan sendiri di Portal
+    Pelanggan). ``payment_method`` mencatat cara bayar yang dipilih pelanggan
+    saat pembelian portal: ``transfer`` (bukti transfer) atau ``cod`` (bayar
+    di tempat).
+    """
+
+    class Source(models.TextChoices):
+        TENANT = "tenant", "Workspace tenant"
+        PORTAL = "portal", "Portal pelanggan"
+
+    class PaymentMethod(models.TextChoices):
+        TRANSFER = "transfer", "Transfer"
+        COD = "cod", "Bayar di tempat"
 
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="mushroom_invoices")
     customer = models.ForeignKey(
@@ -2306,6 +2321,12 @@ class MushroomInvoice(models.Model):
     invoice_date = models.DateField(default=timezone.localdate)
     total = models.DecimalField(max_digits=19, decimal_places=2, default=0)
     note = models.CharField(max_length=240, blank=True)
+    source = models.CharField(
+        max_length=12, choices=Source.choices, default=Source.TENANT, db_index=True,
+    )
+    payment_method = models.CharField(
+        max_length=12, choices=PaymentMethod.choices, default=PaymentMethod.TRANSFER,
+    )
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -2868,3 +2889,73 @@ class PortalTenantAccess(models.Model):
         if self.tenant.status != Tenant.Status.ACTIVE:
             raise ValueError("Akses portal hanya dapat dibuat untuk tenant aktif.")
         super().save(*args, **kwargs)
+
+
+class PortalNotification(models.Model):
+    """Notifikasi dalam aplikasi untuk pelanggan Portal Pelanggan.
+
+    Notifikasi dibuat sistem saat kejadian terjadi (panen diposting, akses
+    disetujui, tagihan terbit). Isinya hanya data yang boleh dilihat
+    pelanggan: jenis jamur, kg, dan status — tanpa lot, HPP, reject, atau
+    overhead.
+
+    Setiap query portal wajib memfilter ``tenant`` **dan** ``customer``.
+    """
+
+    class Kind(models.TextChoices):
+        HARVEST = "harvest", "Panen tersedia"
+        ACCESS_APPROVED = "access_approved", "Akses disetujui"
+        ACCESS_REJECTED = "access_rejected", "Akses ditolak"
+        INVOICE_ISSUED = "invoice_issued", "Tagihan terbit"
+        PAYMENT_RECORDED = "payment_recorded", "Pembayaran tercatat"
+        PROOF_VERIFIED = "proof_verified", "Bukti transfer diverifikasi"
+        PROOF_REJECTED = "proof_rejected", "Bukti transfer ditolak"
+
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="portal_notifications",
+    )
+    customer = models.ForeignKey(
+        Customer, on_delete=models.CASCADE, related_name="portal_notifications",
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices, db_index=True)
+    title = models.CharField(max_length=160)
+    body = models.CharField(max_length=240, blank=True)
+    harvest = models.ForeignKey(
+        Harvest, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="portal_notifications",
+    )
+    variety = models.ForeignKey(
+        Variety, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="portal_notifications",
+    )
+    quantity_kg = models.DecimalField(
+        max_digits=15, decimal_places=4, null=True, blank=True,
+        help_text="Kg panen pada notifikasi panen.",
+    )
+    invoice = models.ForeignKey(
+        MushroomInvoice, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="portal_notifications",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["tenant", "customer", "created_at"])]
+
+    def __str__(self):
+        return f"{self.customer.name} · {self.title}"
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            # Notifikasi bersifat append-only; satu-satunya perubahan yang
+            # diizinkan adalah penandaan "sudah dibaca".
+            update_fields = kwargs.get("update_fields")
+            if not update_fields or set(update_fields) != {"read_at"}:
+                raise ValueError(
+                    "Notifikasi portal tidak dapat diubah; tandai sudah dibaca lewat read_at."
+                )
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Notifikasi portal tidak dapat dihapus.")

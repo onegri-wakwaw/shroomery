@@ -1,6 +1,6 @@
 # Status Proyek — Miselium / Shroomery
 
-Diperbarui: 2026-12-16. Rencana langkah ada di [ROADMAP.md](ROADMAP.md);
+Diperbarui: 2026-12-17. Rencana langkah ada di [ROADMAP.md](ROADMAP.md);
 aturan dan keputusan di [CATATAN-INDUK.md](CATATAN-INDUK.md).
 
 ## Cara memeriksa
@@ -8,13 +8,38 @@ aturan dan keputusan di [CATATAN-INDUK.md](CATATAN-INDUK.md).
 ```bash
 docker compose up -d db # PostgreSQL lokal, tunggu healthy
 python -m pytest                                # 30 tes core, < 1 detik
-DJANGO_FAST_HASHER=1 python manage.py test # 507 tes
+DJANGO_FAST_HASHER=1 python manage.py test # 547 tes
 ```
 
 `DJANGO_FAST_HASHER=1` hanya mempercepat hash kata sandi saat tes. Tanpa env
 itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 
-## Hasil verifikasi 2026-12-16
+## Hasil verifikasi 2026-12-17
+
+- **Portal Pelanggan PR-2 — notifikasi panen + stok per jenis + pembelian FIFO**:
+  model baru `PortalNotification` (tenant, customer, jenis notifikasi, judul, isi,
+  panen/jenis/kg, tagihan) dengan migrasi `tenancy/0061`, plus kolom
+  `MushroomInvoice.source` (`tenant`/`portal`) dan
+  `MushroomInvoice.payment_method` (`transfer`/`cod`). Notifikasi panen dibuat
+  otomatis di `create_harvest` untuk pelanggan yang aksesnya sudah disetujui dan
+  fitur `portal-customer` aktif; keputusan akses (disetujui/ditolak) dan tagihan
+  terbit juga mengirim notifikasi. Halaman portal `/portal/stok/` menampilkan
+  **kg tersedia per jenis** (agregat seluruh lot, tanpa lot/HPP/reject/overhead)
+  dengan form pembelian di **modal 900 px**: alokasi lot **FIFO** (panen terlama
+  lebih dulu), snapshot harga (harga khusus pelanggan bila ada, jika tidak
+  harga dasar tenant) dan HPP rata-rata lot, tagihan terbit sebagai
+  `source=portal`, dan jurnal **draft** (`Dr 1200 300.000 / Cr 4200 300.000 /
+  Dr 5200 8.400 / Cr 1330 8.400`) karena pelakunya bukan owner tenant — owner
+  mem-posting di halaman Keuangan. Stok turun saat tagihan terbit (tanpa
+  reservasi); minimum pembelian 0,1 kg. Topbar portal memakai pemilih tenant,
+  lonceng notifikasi + badge belum dibaca, dan halaman
+  `/portal/notifikasi/` untuk melihat/menandai notifikasi. Halaman tenant
+  `/portal-pelanggan/` mendapat tab **Tagihan portal**; halaman penjualan
+  jamur workspace mendapat kolom **Sumber** (Portal/Workspace). Angka hitung
+  tangan: panen 50 kg (HPP 700/kg) → beli 12 kg → tagihan 300.000, HPP 8.400,
+  stok sisa 38 kg. 39 tes baru (notifikasi, katalog stok, pembelian + FIFO +
+  harga khusus, jurnal draft, isolasi dua lapis tenant/pelanggan, ganti
+  tenant, tandai dibaca).
 
 - **Portal Pelanggan PR-1 — akun pelanggan + persetujuan akses tenant**:
   model baru `PortalAccount` (satu akun global per pelanggan: Django `User` +
@@ -267,7 +292,7 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 | M3 bahan/resep/overhead | selesai, divalidasi dogfooding |
 | M4 bibit F0/F1/F2 | backend + UI selesai |
 | M5 panen/penjualan/laporan | sebagian; laporan HPP per lot (HTML/PDF/Excel), input draft overhead, tutup bulan, tarif provisional, snapshot true-up HPP, snapshot HPP penjualan baglog, dan late cost selesai; panen jamur segar (pool fruiting, model `Harvest`, jurnal kapitalisasi, halaman panen) selesai; penjualan jamur segar (daftar harga, tagihan + pembayaran + write-off + `MushroomLateCost`, halaman penjualan) selesai; rekap bulanan Jamur Segar + polish navigasi selesai; jurnal late cost belum |
-| M5b portal & pesanan | sebagian |
+| M5b portal & pesanan | sebagian; akun portal + persetujuan akses tenant (PR-1) dan notifikasi panen + stok per jenis + pembelian FIFO (PR-2) selesai; bukti transfer + COD + histori transaksi belum |
 | M6 siap pilot | sebagian; throttle login/API, verifikasi email, reset kata sandi, kebijakan admin, dan sesi idle selesai; backup dan monitoring belum |
 | M7 aplikasi Android native & QR | belum; API baru sebagian |
 | M5c kepegawaian, absensi, payroll | belum; desain & keputusan tercatat |
@@ -312,9 +337,9 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 ## Langkah terdekat
 
 1. Modul Jamur Segar selesai (PR-1 panen, PR-2 penjualan, PR-3 rekap
-   bulanan + polish navigasi). Berikutnya: Portal Pelanggan (PR-1 akun +
-   persetujuan tenant, PR-2 notifikasi panen + pembelian, PR-3 pembayaran +
-   histori).
+   bulanan + polish navigasi). Portal Pelanggan: PR-1 akun + persetujuan
+   tenant dan PR-2 notifikasi panen + stok + pembelian FIFO selesai; berikutnya
+   PR-3 bukti transfer + COD + histori transaksi.
 2. Keuangan lanjutan: jurnal late cost penjualan dan jurnal true-up
    fruiting, lalu dokumen sumber upah, register aset, dan penyusutan.
 3. Fase 3: penilaian persediaan/WIP kumbung. Alur pembelian sudah selesai

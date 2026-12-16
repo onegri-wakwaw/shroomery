@@ -163,4 +163,10 @@ def create_harvest(
     from finance.mushroom import post_harvest_journal
 
     harvest.finance_journal = post_harvest_journal(tenant=tenant, harvest=harvest, user=user)
+
+    # Notifikasi Portal Pelanggan: panen baru dikabari pelanggan yang
+    # aksesnya sudah disetujui tenant ini (bila fitur portal aktif).
+    from ..portal.notifications import notify_harvest_available
+
+    notify_harvest_available(tenant, harvest)
     return harvest

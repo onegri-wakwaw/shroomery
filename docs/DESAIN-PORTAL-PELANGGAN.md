@@ -4,10 +4,11 @@ Status: **DRAF — menunggu review owner.** Q1–Q5 sudah dikonfirmasi owner pad
 2026-12-16 (lihat §0). Q6–Q14 memakai rekomendasi default dokumen ini dan dapat
 ditolak saat review implementasi. Rencana implementasi: PR-1 s.d. PR-3 (§10).
 
-Status implementasi: **PR-1 selesai** (akun portal + persetujuan akses tenant
-+ fitur `portal-customer` + halaman tenant "Portal Pelanggan", 34 tes).
-PR-2 (notifikasi panen + stok + pembelian portal) dan PR-3 (bukti transfer +
-COD + histori transaksi) menyusul.
+Status implementasi: **PR-1 dan PR-2 selesai** (PR-1: akun portal +
+persetujuan akses tenant + fitur `portal-customer` + halaman tenant "Portal
+Pelanggan", 34 tes; PR-2: notifikasi panen + stok per jenis + pembelian portal
+FIFO + tagihan + jurnal draft, 35 tes). PR-3 (bukti transfer + COD + histori
+transaksi) menyusul.
 
 Dokumen terkait:
 
@@ -320,6 +321,10 @@ per tenant/tagihan. Penyajian media pada produksi lewat reverse proxy
    bukti, dan pencatatan pembayaran COD tercatat pada `TenantAuditLog`.
 7. **Rate limit** — login portal memakai throttle yang sama dengan login staf
    (`LoginThrottleMixin`) dengan scope terpisah.
+8. **Ganti tenant** — permintaan eksplisit "pakai tenant ini" hanya diterima
+   bila akses pelanggan pada tenant itu `approved`; permintaan ditolak tidak
+   boleh jatuh ke tenant approved lain (tenant aktif yang sedang dipakai tetap
+   dipertahankan).
 
 ## 7. Aturan UI
 
@@ -343,9 +348,10 @@ halaman publik: tanpa sidebar workspace, form boleh langsung di halaman
 
 ### 7.3 Halaman tenant "Portal Pelanggan"
 
-Empat tab: **Permintaan akses**, **Pelanggan portal**, **Bukti transfer**,
-**Tagihan portal**. Setiap tab punya aksi yang jelas; pencarian/filter memakai
-GET.
+Empat tab (PR-2): **Menunggu** (permintaan akses), **Akses aktif** (pelanggan
+portal), **Nonaktif** (ditolak/dicabut), dan **Tagihan portal**. Setiap tab
+punya aksi yang jelas; pencarian/filter memakai GET. PR-3 menambah tab
+**Bukti transfer**.
 
 ### 7.4 Media
 
@@ -378,12 +384,17 @@ produksi harus menyalakan berkas lewat reverse proxy (dokumentasi STATUS).
 | Logout portal | `/portal/logout/` | pelanggan |
 | Pilih tenant | `/portal/tenant/pilih/` | pelanggan |
 | Beranda portal | `/portal/beranda/` | pelanggan + akses approved |
-| Stok jamur | `/portal/stok/` | pelanggan + akses approved |
-| Pembelian | `/portal/beli/` | pelanggan + akses approved |
+| Stok jamur + form pembelian (modal 900 px) | `/portal/stok/` | pelanggan + akses approved |
 | Tagihan | `/portal/tagihan/` | pelanggan + akses approved |
 | Detail tagihan | `/portal/tagihan/<int:invoice_id>/` | pemilik tagihan |
+| Notifikasi | `/portal/notifikasi/` | pelanggan + akses approved |
 | Riwayat transaksi | `/portal/riwayat/` | pelanggan + akses approved |
 | Manajemen portal (tenant) | `/portal-pelanggan/` | staf tenant + fitur `portal-customer` |
+
+Catatan implementasi PR-2: pembelian tidak memakai URL terpisah
+(`/portal/beli/` pada draf awal). Form pembelian hidup di **modal 900 px** pada
+halaman stok dan di-POST ke URL yang sama (`/portal/stok/`), sehingga
+validasi gagal membuka kembali modal dengan pesan di dekat field.
 
 ## 10. Rencana implementasi bertahap
 
@@ -394,13 +405,20 @@ produksi harus menyalakan berkas lewat reverse proxy (dokumentasi STATUS).
 | PR-3 | `MushroomPaymentProof` + unggah bukti transfer (MEDIA_ROOT), verifikasi/penolakan tenant, COD, riwayat transaksi portal, polish UI + dokumentasi | Pembayaran tuntas dan histori transaksi |
 
 Status: PR-1 **sudah dikirim** — akun portal, persetujuan akses tenant, fitur
-`portal-customer` (Premium), dan halaman tenant `/portal-pelanggan/`. PR-2 dan
-PR-3 belum dikerjakan.
+`portal-customer` (Premium), dan halaman tenant `/portal-pelanggan/`.
+PR-2 **sudah dikirim** — `PortalNotification` (migrasi `tenancy/0061`), notifikasi
+panen otomatis di `create_harvest`, notifikasi keputusan akses dan tagihan,
+halaman stok per jenis `/portal/stok/` dengan form pembelian modal 900 px,
+alokasi lot FIFO, snapshot harga + HPP, tagihan `source=portal`, dan jurnal
+**draft**. PR-3 belum dikerjakan.
 
-Keterbatasan PR-1 yang diketahui: belum ada halaman "ubah kata sandi" khusus
-portal (pelanggan memakai alur "Lupa kata sandi?" di halaman masuk portal),
-belum ada notifikasi dalam aplikasi, dan belum ada pembelian maupun tagihan
-portal.
+Keterbatasan PR-2 yang diketahui: belum ada halaman "ubah kata sandi" khusus
+portal (pelanggan memakai alur "Lupa kata sandi?" di halaman masuk portal);
+belum ada unggah bukti transfer maupun pencatatan pembayaran COD (itu PR-3),
+jadi tagihan portal belum bisa dibayar dari sisi pelanggan; belum ada histori
+transaksi terpisah (`/portal/riwayat/`); notifikasi belum punya tombol "tandai
+satu dibaca" (hanya tandai semua); halaman tenant belum punya tab "Bukti
+transfer" (PR-3).
 
 Setiap PR: suite hijau (PostgreSQL lokal + PostgreSQL CI), `makemigrations
 --check` bersih, drift build CSS bersih, dan `docs/STATUS.md` diperbarui.
@@ -429,7 +447,7 @@ Setiap PR: suite hijau (PostgreSQL lokal + PostgreSQL CI), `makemigrations
 
 | Risiko | Mitigasi |
 |---|---|
-| Jurnal tagihan portal tertahan sebagai draft | Sudah jadi pola non-owner; owner mem-posting di halaman Keuangan. Dokumentasikan di UI tagihan portal ("menunggu verifikasi keuangan") |
+| Jurnal tagihan portal tertahan sebagai draft | Sudah jadi pola non-owner; owner mem-posting di halaman Keuangan. Pelanggan tidak perlu melakukan apa-apa: tagihan tetap sah dan pembayaran dicatat lewat `MushroomPayment` |
 | Pelanggan memesan melebihi stok antar-pengguna | Stok dikunci (`select_for_update`) dan divalidasi ulang saat membuat tagihan |
 | Bukti transfer palsu | Verifikasi manual staf tenant; berkas tidak pernah membukukan kas sendiri |
 | Penyimpanan berkas lokal | Disediakan hook MEDIA_URL; pindah ke object storage saat produksi (Fase 4) |
