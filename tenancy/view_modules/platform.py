@@ -21,7 +21,7 @@ from ..auth_events import record_auth_event
 from ..audit_trail import suspend_audit
 from ..domain.tenants.purge import TenantPurgeBlocked, purge_tenant_graph, tenant_cascade_counts, tenant_export_payload
 from ..forms import FeatureForm, PlanForm, RegistrationForm, TenantForm, TenantPurgeForm, TenantReviewForm
-from ..models import Feature, Membership, Plan, Subscription, Tenant, TenantFeatureAddon, TenantPurgeLog
+from ..models import Feature, Membership, Plan, Subscription, Tenant, TenantAuditLog, TenantFeatureAddon, TenantPurgeLog
 from ..security import hit_rate_limit, rate_limit_entries
 from ..services import models_q_addon_expiry
 from .common import initialize_material_phases, initialize_material_uses, initialize_tenant_units, paginate
@@ -321,8 +321,27 @@ def _purge_confirmation_error(request, tenant, form):
 @login_required
 @user_passes_test(lambda user: user.is_staff)
 def tenant_export(request, tenant_id):
-    """Unduh seluruh data tenant dalam JSON sebelum dihapus permanen."""
+    """Unduh seluruh data tenant dalam JSON sebelum dihapus permanen.
+
+    Hanya superuser: ekspor berisi data pribadi seluruh pelanggan tenant,
+    setara sensitivitasnya dengan purge.
+    """
+    if not request.user.is_superuser:
+        raise PermissionDenied
     tenant = get_object_or_404(Tenant, pk=tenant_id)
+    TenantAuditLog.objects.create(
+        tenant_key=tenant.pk,
+        tenant_name=tenant.name[:120],
+        actor_key=request.user.pk,
+        actor_label=request.user.get_username()[:150],
+        action=TenantAuditLog.Action.READ,
+        object_type="tenancy.tenant",
+        object_id=str(tenant.pk),
+        object_label=str(tenant)[:255],
+        after={"scope": "tenant_export"},
+        source=TenantAuditLog.Source.WEB,
+        request_path=request.path[:255],
+    )
     payload = tenant_export_payload(tenant)
     response = JsonResponse(payload, json_dumps_params={"ensure_ascii": False, "indent": 2})
     response["Content-Disposition"] = f'attachment; filename="tenant-{tenant.slug}-{tenant.pk}.json"'

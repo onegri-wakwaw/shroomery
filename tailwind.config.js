@@ -2,6 +2,7 @@
 module.exports = {
   content: [
     './tenancy/templates/**/*.html',
+    './finance/templates/**/*.html',
     './tenancy/static/tenancy/app.js',
   ],
   darkMode: 'class',

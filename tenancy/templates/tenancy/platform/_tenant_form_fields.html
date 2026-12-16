@@ -3,7 +3,7 @@
   <div class="{% if field.name == 'address' %}sm:col-span-2{% endif %}">
     <label for="{{ field.id_for_label }}" class="mb-1.5 block text-xs font-semibold text-fg-muted">{{ field.label }}{% if field.field.required %}<span class="text-rose-500"> *</span>{% endif %}</label>
     {{ field }}
-    {% if field.help_text %}<p class="mt-1 text-[11px] text-fg-subtle">{{ field.help_text|safe }}</p>{% endif %}
+    {% if field.help_text %}<p class="mt-1 text-[11px] text-fg-subtle">{{ field.help_text }}</p>{% endif %}
     {% for error in field.errors %}<p class="field-error-tooltip" role="alert">{{ error }}</p>{% endfor %}
   </div>
 {% endfor %}
