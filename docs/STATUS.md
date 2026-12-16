@@ -8,7 +8,7 @@ aturan dan keputusan di [CATATAN-INDUK.md](CATATAN-INDUK.md).
 ```bash
 docker compose up -d db # PostgreSQL lokal, tunggu healthy
 python -m pytest                                # 20 tes core, < 1 detik
-DJANGO_FAST_HASHER=1 python manage.py test # 391 tes
+DJANGO_FAST_HASHER=1 python manage.py test # 405 tes
 ```
 
 `DJANGO_FAST_HASHER=1` hanya mempercepat hash kata sandi saat tes. Tanpa env
@@ -62,6 +62,17 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
   `FinanceAuditLog`; invariant "data perolehan mesin tidak dapat diubah
   lewat edit" dikunci tes regresi. Suite Django penuh **395 tes lulus** di
   SQLite; CI PostgreSQL PR #1 dan #2 hijau.
+- Persiapan pilot (PR #4): `core/test_material_costing.py` menutup gap tes
+  (10 angka tangan: rata-rata tertimbang, snapshot keluar, stok habis
+  persis tanpa residu, presisi 8 desimal, guard input). AlpineJS 3.17.6
+  dan Cleave-Zen 0.0.17 di-self-host ke `tenancy/static/tenancy/vendor/`
+  dengan atribusi lisensi — tidak ada lagi dependensi runtime dari CDN.
+  Whitenoise menyajikan `STATIC_ROOT` tanpa reverse proxy; gunicorn masuk
+  `requirements.txt`; logging dasar (konsol + `logs/error.log` berotasi).
+  CI kini memverifikasi sintaks `app.js`, drift build CSS, lockfile
+  `requirements.lock.txt` (pip-compile), dan `pip-audit`; dependabot
+  mingguan untuk pip/npm/aksi GitHub. Suite Django penuh **405 tes lulus**
+  di SQLite (30 di antaranya tes core).
 
 ## Hasil verifikasi 2026-12-08
 

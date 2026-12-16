@@ -70,7 +70,7 @@ class MixingTests(_TenantApplicationTestCase):
         self.assertContains(response, "Satuan")
         self.assertContains(response, "Biaya")
         response_html = response.content.decode()
-        self.assertLess(response_html.index("/static/tenancy/app.js"), response_html.index("alpinejs@3.x.x"))
+        self.assertLess(response_html.index("/static/tenancy/app.js"), response_html.index("alpinejs-3.17.6.min.js"))
         self.assertContains(response, 'x-data="materialPicker()"', html=False)
         self.assertNotContains(response, "Pemilih bahan reusable untuk baris resep")
         self.assertNotContains(response, "material_picker_script_id")

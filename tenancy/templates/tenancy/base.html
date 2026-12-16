@@ -25,7 +25,7 @@
   <!-- Daftarkan komponen sebelum Alpine memicu event alpine:init. -->
   <script defer src="{% static 'tenancy/app.js' %}?v={{ STATIC_VERSION }}"></script>
   <!-- AlpineJS & HTMX (deferred) -->
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script defer src="{% static 'tenancy/vendor/alpinejs-3.17.6.min.js' %}?v={{ STATIC_VERSION }}"></script>
   <script defer src="{% static 'tenancy/vendor/htmx-2.0.11.min.js' %}?v={{ STATIC_VERSION }}"></script>
   
   {% block extra_head %}{% endblock %}

@@ -158,7 +158,8 @@ sama.
 - Host modal global ada di `tenancy/templates/tenancy/base.html` dengan API
   `window.MPModal`; host toast `window.MPToast`.
 - Formatter angka `window.Angka` ada di `tenancy/static/tenancy/app.js`;
-  cleave-zen dimuat dari CDN.
+  cleave-zen dan Alpine.js di-self-host dari `tenancy/static/tenancy/vendor/`
+  dengan versi tersemat (lihat `vendor/LICENSES.md`), bukan dari CDN.
 - Perilaku modal, toast, dan format angka dicakup tes Django. Uji browser
   nyata dan perangkat fisik belum otomatis.
 - Status tes terakhir ada di STATUS.md; jangan mengklaim lulus tanpa eksekusi.

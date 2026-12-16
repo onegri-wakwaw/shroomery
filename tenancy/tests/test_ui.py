@@ -203,7 +203,7 @@ const assert = require('assert');
 const vm = require('vm');
 let src = require('fs').readFileSync(0, 'utf8');
 src = src.replace(
-  "import('https://cdn.jsdelivr.net/npm/cleave-zen/+esm')",
+  "import(cleaveUrl)",
   "Promise.resolve({formatNumeral: null})",
 );
 const makeInput = (preset, value = '') => {

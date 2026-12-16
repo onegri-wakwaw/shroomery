@@ -6,6 +6,7 @@ __pycache__/
 staticfiles/
 .preview-server.log
 .preview-server.pid
+logs/
 
 # Dependensi & cache build
 node_modules/
