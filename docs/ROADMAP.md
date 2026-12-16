@@ -102,6 +102,16 @@ dapat dimatikan per tenant.
 - Stok jamur, pesanan, invoice, bukti transfer, harga per pelanggan.
 - Isolasi dua lapis (tenant dan pelanggan); tanpa HPP/lot/reject/overhead.
 
+Status 2026-12-16: **draf desain disetujui owner** (`docs/DESAIN-PORTAL-PELANGGAN.md`)
+dan implementasi dimulai lewat 3 PR: PR-1 akun portal + persetujuan tenant +
+feature `portal-customer` (Premium), PR-2 notifikasi panen + stok per jenis +
+pembelian portal (tagihan langsung, alokasi FIFO), PR-3 bukti transfer + COD +
+histori transaksi. Keputusan owner: tidak ada model pesanan/approval pesanan —
+panen diposting → notifikasi in-app → pelanggan membeli langsung di portal;
+satu akun global per pelanggan, akses wajib disetujui tenant; transfer +
+bukti dan COD keduanya didukung; pelanggan hanya melihat kg tersedia per
+jenis.
+
 **Kriteria keluar:** pelanggan bisa memesan dan melihat riwayat tanpa data
 internal; 3–5 calon pengguna memintanya.
 
@@ -148,7 +158,7 @@ jadwal tetap jalan saat internet diputus; tidak ada penyiraman ganda.
 | 2 | Verifikasi email wajib atau cukup approval admin |
 | 4 | Penyedia hosting dan jadwal pilot |
 | 5 | Daftar model mesin absensi; sumber parameter PPh 21/BPJS; satuan borongan |
-| 6 | Portal dijual di paket mana |
+| 6 | ~~Portal dijual di paket mana~~ → **Premium** (fitur `portal-customer`, keputusan owner 2026-12-16) |
 | 7 | Produksi bibit dijadwalkan atau ditunda |
 | 8 | Platform iOS menyusul atau Android saja; strategi token native |
 | 9 | Anggaran sensor/aktuator, batas penyiraman, dan kanal alert |
