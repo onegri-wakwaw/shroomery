@@ -40,7 +40,7 @@ google-resumable-media==2.11.1  # via google-cloud-storage
 googleapis-common-protos==1.76.0  # via google-api-core, grpcio-status
 grpcio==1.86.1            # via google-api-core, google-cloud-firestore, grpcio-status
 grpcio-status==1.86.1     # via google-api-core
-gunicorn==23.0.0          # via -r requirements.txt
+gunicorn==27.0.1          # via -r requirements.txt
 h11==0.16.0               # via httpcore
 h2==4.4.1                 # via httpx
 hpack==4.2.0              # via h2
