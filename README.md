@@ -70,6 +70,8 @@ TRUSTED_PROXY_COUNT=1
 
 Jika TLS diterminasi di reverse proxy, set `DJANGO_SECURE_PROXY_SSL_HEADER=1` hanya bila proxy tepercaya menghapus nilai `X-Forwarded-Proto` dari request masuk dan menetapkannya sendiri. Jalankan `python manage.py migrate` sebelum start server. Jangan memakai SQLite untuk multi-process produksi. Untuk produksi, gunakan PostgreSQL terkelola atau container dengan backup dan pemantauan tersendiri; `compose.yaml` di repo ini disiapkan untuk pengembangan lokal.
 
+Server WSGI yang dipakai: `gunicorn config.wsgi` (tersedia di `requirements.txt`). Berkas statis disajikan **whitenoise** dari `STATIC_ROOT` setelah `python manage.py collectstatic` — reverse proxy tidak wajib ada untuk serving statis, tetapi tetap direkomendasikan untuk TLS. Pemasangan dependensi produksi sebaiknya memakai `requirements.lock.txt` (hasil `pip-compile`; CI memverifikasi lockfile tetap sinkron dengan `requirements.txt`). Log aplikasi default ke konsol; ERROR/WARNING Django juga ditulis berotasi ke `logs/error.log`.
+
 ## API Android
 
 Klien yang dituju adalah aplikasi Android native (Kotlin); cakupan endpoint
@@ -89,4 +91,4 @@ Dependensi untuk tahap API mobile sudah tersedia di `requirements.txt`: `djangor
 
 Berkas `db/` adalah SQL kanonik PostgreSQL 16+, memuat RLS dan fitur PostgreSQL lain. Implementasi Django ini memakai PostgreSQL, tetapi skema kanonik tersebut tidak dieksekusi oleh migrasi Django; domain yang belum dipindahkan harus diport bertahap. SQLite hanya jalur cadangan eksplisit (`DB_ENGINE=sqlite`) dan tidak dipakai di CI maupun produksi.
 
-CSS dimuat dari hasil build Tailwind di `tenancy/static/tenancy/app.css`; HTMX 2.0.11 di-*vendor* di `tenancy/static/tenancy/vendor/`. AlpineJS dan Cleave-Zen masih dimuat dari CDN. Untuk deployment produksi, pin versi CDN atau self-host sesuai kebijakan deployment.
+CSS dimuat dari hasil build Tailwind di `tenancy/static/tenancy/app.css` (jangan disunting tangan; `npm run build:css`, dan CI menolak perubahan template yang tidak rebuild). HTMX 2.0.11, AlpineJS 3.17.6, dan Cleave-Zen 0.0.17 di-*vendor* dengan versi tersemat di `tenancy/static/tenancy/vendor/` (atribusi lisensi di `vendor/LICENSES.md`); tidak ada dependensi runtime dari CDN.

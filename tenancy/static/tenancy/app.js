@@ -448,9 +448,13 @@ window.MPConfirm={
 
 (()=>{
   let formatNumeral=null;
-  import('https://cdn.jsdelivr.net/npm/cleave-zen/+esm')
+  // Vendor lokal berversi tersemat menggantikan CDN; URL diturunkan dari src
+  // app.js agar mengikuti STATIC_URL. Bila gagal, formatter lokal dipakai.
+  const scriptSrc=(document.currentScript||{}).src||'';
+  const cleaveUrl=scriptSrc?new URL('./vendor/cleave-zen-0.0.17.module.js',scriptSrc).href:'';
+  ;(cleaveUrl?import(cleaveUrl):Promise.reject('vendor cleave-zen tidak ditemukan'))
     .then(module=>{formatNumeral=module.formatNumeral})
-    .catch(error=>console.warn('Cleave-Zen tidak dapat dimuat; memakai formatter angka lokal.',error));
+    .catch(error=>console.warn('Cleave-Zen vendor tidak dapat dimuat; memakai formatter angka lokal.',error));
   const scales=window.Angka.scales;
   // Nilai awal dari server sudah berformat Indonesia. Nilai desimal bertitik
   // (mis. "1.5000" dari data JSON/Python) hanya diubah sekali saat inisialisasi;
