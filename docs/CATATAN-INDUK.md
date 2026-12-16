@@ -1,10 +1,13 @@
 # Catatan Induk — Miselium / Shroomery
 
-Diperbarui: 2026-12-04. Dokumen acuan untuk aturan, keputusan, domain, dan peta
+Diperbarui: 2026-12-16. Dokumen acuan untuk aturan, keputusan, domain, dan peta
 teknis. Status pengujian dan rencana dekat ada di [STATUS.md](STATUS.md);
 standar UI di [ATURAN-UI-GLOBAL.md](ATURAN-UI-GLOBAL.md) dan
 [KOMPONEN-UI.md](KOMPONEN-UI.md); desain biaya rinci di
-[DESAIN-BIAYA-PRODUKSI.md](DESAIN-BIAYA-PRODUKSI.md); checklist uji konsol
+[DESAIN-BIAYA-PRODUKSI.md](DESAIN-BIAYA-PRODUKSI.md); desain penjualan jamur
+segar di [DESAIN-PENJUALAN-JAMUR-SEGAR.md](DESAIN-PENJUALAN-JAMUR-SEGAR.md);
+desain Portal Pelanggan di
+[DESAIN-PORTAL-PELANGGAN.md](DESAIN-PORTAL-PELANGGAN.md); checklist uji konsol
 platform di [UJI-MANUAL-ADMIN-PLATFORM.md](UJI-MANUAL-ADMIN-PLATFORM.md);
 integrasi perangkat di [INTEGRASI-PERANGKAT.md](INTEGRASI-PERANGKAT.md).
 
@@ -446,6 +449,23 @@ selalu tersedia.
 Portal pelanggan adalah lapisan terpisah: isolasi dua tingkat (tenant dan
 pelanggan). Portal tidak boleh menampilkan HPP, lot internal, reject, atau
 overhead.
+
+### 2026-12-16 — keputusan Portal Pelanggan
+
+- **Alur**: tidak ada model pesanan/approval pesanan. Setelah panen diposting,
+  pelanggan diberi tahu lewat *in-app notification* (web dan Android), lalu
+  pelanggan **membeli langsung** di portal; pembelian itu langsung menjadi
+  tagihan (konsisten tagihan langsung DESAIN-PENJUALAN-JAMUR-SEGAR Q9).
+- **Akun**: satu akun global per pelanggan (Django `User` + profil `Customer`).
+  Pelanggan sendiri memilih tenant yang dipakai, tetapi akses **wajib
+  disetujui tenant**; akun portal tidak bisa masuk ke workspace staf dan akun
+  staf tidak bisa masuk ke portal.
+- **Pembayaran**: transfer (unggah bukti transfer) dan bayar di tempat (COD)
+  keduanya didukung; bukti transfer tidak pernah membukukan kas sendiri.
+- **Stok portal**: kg tersedia per jenis (agregat seluruh lot), tanpa lot,
+  HPP, reject, write-off, atau overhead.
+- **Paket**: fitur `portal-customer` di paket **Premium**.
+- Detail lengkap: [DESAIN-PORTAL-PELANGGAN.md](DESAIN-PORTAL-PELANGGAN.md).
 
 ## 9. Admin platform dan URL nyata
 

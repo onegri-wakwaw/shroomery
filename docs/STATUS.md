@@ -16,6 +16,26 @@ itu Django memakai PBKDF2 dan suite berjalan sekitar 287 detik.
 
 ## Hasil verifikasi 2026-12-16
 
+- **Portal Pelanggan — draf desain + keputusan owner** (PR dokumentasi, belum
+  ada kode): dokumen baru `docs/DESAIN-PORTAL-PELANGGAN.md`. Owner menetapkan
+  lima keputusan pada 2026-12-16: (1) **tidak ada model pesanan/approval
+  pesanan** — setelah panen diposting, pelanggan diberi tahu lewat *in-app
+  notification* (web dan Android), lalu pelanggan **membeli langsung** di portal
+  dan pembelian itu langsung menjadi tagihan; (2) **satu akun global per
+  pelanggan** — pelanggan memilih tenant sendiri, tetapi akses **wajib
+  disetujui tenant**; (3) pembayaran **transfer (unggah bukti) dan bayar di
+  tempat (COD)** keduanya didukung; (4) pelanggan melihat **kg tersedia per
+  jenis** (agregat, tanpa lot/HPP/reject/overhead); (5) fitur baru
+  `portal-customer` dijual di paket **Premium**. Default dokumen: notifikasi
+  in-app web dulu (Android Fase 8), cakupan v1 jamur segar saja, harga daftar
+  dengan snapshot saat pembelian, alokasi lot FIFO, bukti transfer jpg/png/pdf
+  maks 5 MB, jurnal tagihan portal **draft** sampai owner mem-posting, stok
+  turun saat tagihan terbit (tanpa reservasi), tenant dapat mencabut akses,
+  minimum pembelian 0,1 kg. Rencana: PR-1 (akun + persetujuan tenant +
+  feature/menu), PR-2 (notifikasi panen + stok + pembelian portal), PR-3
+  (bukti transfer + COD + histori transaksi). Batas: penjualan baglog ke
+  portal, notifikasi email/WhatsApp, dan aplikasi Android belum dikerjakan.
+
 - Buku besar disiapkan otomatis (`finance.services.ensure_ledger`, idempoten)
   saat pertama kali dipakai: posting dokumen sumber (saldo awal material,
   impor Excel, pembelian, pembayaran, pemakaian bahan, perolehan mesin,
