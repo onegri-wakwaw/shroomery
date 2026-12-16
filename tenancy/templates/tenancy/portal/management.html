@@ -8,11 +8,12 @@
   <p class="mt-1 text-sm text-fg-muted">Periksa permintaan akses pelanggan, setujui atau tolak, dan cabut akses yang tidak lagi dipakai.</p>
 </div>
 
-<section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+<section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
   {% include 'tenancy/partials/metric.html' with label='Permintaan menunggu' value=pending_accesses|length detail='Belum diputuskan tenant' icon='bell' %}
   {% include 'tenancy/partials/metric.html' with label='Pelanggan portal' value=approved_accesses|length detail='Akses aktif' icon='customer' %}
   {% include 'tenancy/partials/metric.html' with label='Akses nonaktif' value=inactive_accesses|length detail='Ditolak atau dicabut' icon='alert' %}
   {% include 'tenancy/partials/metric.html' with label='Tagihan portal' value=portal_invoices|length detail='Pembelian dari portal' icon='receipt' %}
+  {% include 'tenancy/partials/metric.html' with label='Bukti menunggu' value=pending_proof_count detail='Perlu verifikasi tenant' icon='upload' %}
 </section>
 
 <section class="mt-7" x-data="{activeTab: 'pending'}">
@@ -25,6 +26,7 @@
     <button id="portal-approved-tab" class="tab-button" type="button" role="tab" aria-controls="portal-approved-panel" :aria-selected="activeTab === 'approved'" :tabindex="activeTab === 'approved' ? 0 : -1" @click="activeTab = 'approved'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Akses aktif <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ approved_accesses|length|angka_ringkas }}</span></button>
     <button id="portal-inactive-tab" class="tab-button" type="button" role="tab" aria-controls="portal-inactive-panel" :aria-selected="activeTab === 'inactive'" :tabindex="activeTab === 'inactive' ? 0 : -1" @click="activeTab = 'inactive'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Nonaktif <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ inactive_accesses|length|angka_ringkas }}</span></button>
     <button id="portal-invoices-tab" class="tab-button" type="button" role="tab" aria-controls="portal-invoices-panel" :aria-selected="activeTab === 'invoices'" :tabindex="activeTab === 'invoices' ? 0 : -1" @click="activeTab = 'invoices'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Tagihan portal <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ portal_invoices|length|angka_ringkas }}</span></button>
+    <button id="portal-proofs-tab" class="tab-button" type="button" role="tab" aria-controls="portal-proofs-panel" :aria-selected="activeTab === 'proofs'" :tabindex="activeTab === 'proofs' ? 0 : -1" @click="activeTab = 'proofs'" @keydown.right.prevent="$el.nextElementSibling?.click()" @keydown.left.prevent="$el.previousElementSibling?.click()">Bukti transfer <span class="ml-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px]">{{ payment_proofs|length|angka_ringkas }}</span></button>
   </div>
 
   <div id="portal-pending-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="portal-pending-tab" x-show="activeTab === 'pending'" x-cloak>
@@ -102,7 +104,7 @@
   </div>
   <div id="portal-invoices-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="portal-invoices-tab" x-show="activeTab === 'invoices'" x-cloak>
     <table class="data-table">
-      <thead><tr><th>Nomor</th><th>Pelanggan</th><th>Tanggal</th><th>Cara bayar</th><th>Total</th><th class="text-right">Status</th></tr></thead>
+      <thead><tr><th>Nomor</th><th>Pelanggan</th><th>Tanggal</th><th>Cara bayar</th><th class="text-right">Total</th><th class="text-right">Status</th><th class="text-right">Aksi</th></tr></thead>
       <tbody>
         {% for row in portal_invoices %}
           <tr>
@@ -115,9 +117,44 @@
               {% if row.balance <= 0 %}<span class="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700">Lunas</span>
               {% else %}<span class="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Belum dibayar</span>{% endif %}
             </td>
+            <td class="text-right">
+              {% if can_manage and row.balance > 0 %}
+                <button type="button" class="font-semibold text-primary hover:underline" data-modal-open="portal-payment-modal" data-invoice-id="{{ row.invoice.pk }}" data-invoice-label="{{ row.invoice.invoice_number }}" data-balance="{{ row.balance|angka_ringkas }}">Catat pembayaran</button>
+              {% else %}<span class="text-fg-subtle">—</span>{% endif %}
+            </td>
           </tr>
         {% empty %}
-          <tr><td colspan="6" class="py-10 text-center text-fg-subtle">Belum ada tagihan dari portal.</td></tr>
+          <tr><td colspan="7" class="py-10 text-center text-fg-subtle">Belum ada tagihan dari portal.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div id="portal-proofs-panel" class="table-wrap mt-3" role="tabpanel" aria-labelledby="portal-proofs-tab" x-show="activeTab === 'proofs'" x-cloak>
+    <table class="data-table">
+      <thead><tr><th>Diunggah</th><th>Pelanggan</th><th>Tagihan</th><th class="text-right">Nominal</th><th>Status</th><th>Catatan</th><th>Berkas</th><th class="text-right">Aksi</th></tr></thead>
+      <tbody>
+        {% for proof in payment_proofs %}
+          <tr>
+            <td>{{ proof.uploaded_at|date:"d M Y H:i" }}</td>
+            <td>{{ proof.invoice.customer.customer.name }}</td>
+            <td class="font-semibold">{{ proof.invoice.invoice_number }}</td>
+            <td class="text-right">{{ proof.amount|rupiah }}</td>
+            <td>
+              {% if proof.status == 'verified' %}<span class="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700">Diverifikasi</span>
+              {% elif proof.status == 'rejected' %}<span class="rounded-full bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700">Ditolak</span>
+              {% else %}<span class="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Menunggu verifikasi</span>{% endif %}
+            </td>
+            <td class="text-xs text-fg-muted">{{ proof.note|default:"—" }}</td>
+            <td><a class="font-semibold text-primary hover:underline" href="{% url 'portal-proof-file' proof.pk %}" target="_blank" rel="noopener">Lihat</a></td>
+            <td class="text-right">
+              {% if can_manage and proof.status == 'pending' %}
+                <button type="button" class="font-semibold text-primary hover:underline" data-modal-open="portal-proof-review-modal" data-proof-id="{{ proof.pk }}" data-proof-label="{{ proof.invoice.invoice_number }} · {{ proof.amount|rupiah }}">Periksa</button>
+              {% else %}<span class="text-fg-subtle">—</span>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="py-10 text-center text-fg-subtle">Belum ada bukti transfer diunggah.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -148,6 +185,60 @@
     </footer>
   </form>
 </dialog>
+
+<dialog id="portal-proof-review-modal" class="mp-form-dialog" aria-labelledby="portal-proof-review-title">
+  <form method="post" class="mp-form-dialog__form" aria-label="Periksa bukti transfer">{% csrf_token %}
+    <input type="hidden" name="proof_id" id="portal-proof-id-input" value="">
+    <header class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="portal-proof-review-title" class="text-lg font-bold">Periksa bukti transfer</h2>
+        <p class="mt-1 text-sm text-fg-muted" id="portal-proof-review-description">Verifikasi berarti pembayaran dicatat sebagai kas masuk.</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
+      <div class="mb-4">
+        <label for="portal-proof-review-note" class="mb-1.5 block text-xs font-semibold text-fg-muted">Catatan (opsional)</label>
+        <textarea id="portal-proof-review-note" name="note" rows="2" maxlength="240" class="form-field" placeholder="Contoh: transfer diterima tanggal 17 Des"></textarea>
+      </div>
+      <p class="text-xs text-fg-subtle">Menolak bukti tidak membukukan kas; pelanggan dapat mengunggah ulang bukti.</p>
+    </div>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-secondary" name="action" value="reject_proof">Tolak bukti</button>
+      <button type="submit" class="btn-primary" name="action" value="verify_proof">Verifikasi dan catat bayar</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="portal-payment-modal" class="mp-form-dialog" aria-labelledby="portal-payment-title"{% if modal_open == 'payment' %} data-open-on-load="true"{% endif %}>
+  <form method="post" class="mp-form-dialog__form" aria-label="Catat pembayaran portal">{% csrf_token %}
+    <input type="hidden" name="action" value="record_portal_payment">
+    <input type="hidden" name="invoice_id" id="portal-payment-invoice-input" value="{{ payment_invoice_id }}">
+    <header class="mp-form-dialog__header" data-modal-header>
+      <div>
+        <h2 id="portal-payment-title" class="text-lg font-bold">Catat pembayaran portal</h2>
+        <p class="mt-1 text-sm text-fg-muted" id="portal-payment-description">Tagihan portal</p>
+      </div>
+      <button type="button" class="mp-form-dialog__close" data-modal-close aria-label="Tutup">{% include 'tenancy/partials/icon.html' with name='close' size='h-4 w-4' %}</button>
+    </header>
+    <div class="mp-form-dialog__scroll-body">
+      {% if payment_form.non_field_errors %}<div class="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700" role="alert">{{ payment_form.non_field_errors.0 }}</div>{% endif %}
+      {% for field in payment_form %}
+        <div class="mb-4">
+          <label for="{{ field.id_for_label }}" class="mb-1.5 block text-xs font-semibold text-fg-muted">{{ field.label }}</label>
+          {{ field }}
+          {% for error in field.errors %}<p class="mt-1 text-xs text-rose-600" role="alert">{{ error }}</p>{% endfor %}
+        </div>
+      {% endfor %}
+      <p class="text-xs text-fg-subtle">Pembayaran ini dipakai untuk bayar di tempat (COD) atau transfer yang diterima langsung.</p>
+    </div>
+    <footer class="mp-form-dialog__footer" data-modal-footer>
+      <button type="button" class="btn-secondary" data-modal-close>Batal</button>
+      <button type="submit" class="btn-primary">Simpan pembayaran</button>
+    </footer>
+  </form>
+</dialog>
 {% endif %}
 {% endblock %}
 {% block scripts %}
@@ -170,6 +261,24 @@
         document.getElementById('portal-access-action-title').textContent = copy.title;
         document.getElementById('portal-access-action-submit').textContent = copy.submit;
         document.getElementById('portal-access-action-description').textContent = copy.description + (name ? ' (' + name + ')' : '');
+      });
+    });
+
+    document.querySelectorAll('[data-proof-id]').forEach((button) => {
+      button.addEventListener('click', () => {
+        document.getElementById('portal-proof-id-input').value = button.dataset.proofId || '';
+        document.getElementById('portal-proof-review-description').textContent =
+          'Bukti ' + (button.dataset.proofLabel || '') + '. Verifikasi berarti pembayaran dicatat sebagai kas masuk.';
+      });
+    });
+
+    document.querySelectorAll('[data-invoice-id]').forEach((button) => {
+      button.addEventListener('click', () => {
+        document.getElementById('portal-payment-invoice-input').value = button.dataset.invoiceId || '';
+        document.getElementById('portal-payment-description').textContent =
+          'Tagihan ' + (button.dataset.invoiceLabel || '') + ' · sisa ' + (button.dataset.balance || '');
+        const amount = document.getElementById('id_amount');
+        if (amount && button.dataset.balance) amount.value = button.dataset.balance;
       });
     });
   })();

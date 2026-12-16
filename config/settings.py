@@ -155,6 +155,10 @@ USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Berkas unggahan pengguna (bukti transfer portal). Berkas **tidak** dilayani
+# Django: hanya view terlindungi yang boleh membacanya (lihat config/urls.py).
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
 STATIC_VERSION = os.getenv("STATIC_VERSION", "20261216b")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"

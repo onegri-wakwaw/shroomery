@@ -28,8 +28,20 @@ from .notifications import (  # noqa: F401
     notify_access_decided,
     notify_harvest_available,
     notify_invoice_issued,
+    notify_payment_recorded,
+    notify_proof_rejected,
+    notify_proof_verified,
     portal_notifications,
     unread_notification_count,
+)
+from .payments import (  # noqa: F401
+    payment_proofs_for_tenant,
+    pending_proof_count,
+    portal_transaction_rows,
+    record_portal_payment,
+    review_payment_proof,
+    upload_payment_proof,
+    validate_payment_proof_file,
 )
 from .purchases import (  # noqa: F401
     allocate_fifo,

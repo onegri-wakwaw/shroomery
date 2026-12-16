@@ -39,6 +39,7 @@
         {% if tenant %}
         <a href="{% url 'portal-stock' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-stock' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Stok</a>
         <a href="{% url 'portal-invoices' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-invoices' or request.resolver_match.url_name == 'portal-invoice-detail' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Tagihan</a>
+        <a href="{% url 'portal-history' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-history' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Riwayat</a>
         {% endif %}
         <a href="{% url 'portal-tenant-picker' %}" class="rounded-lg px-3 py-2 font-medium {% if request.resolver_match.url_name == 'portal-tenant-picker' %}bg-primary-soft text-primary{% else %}text-fg-muted hover:bg-surface-muted{% endif %}">Tenant</a>
       </nav>
