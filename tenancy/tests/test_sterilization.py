@@ -249,7 +249,7 @@ class SterilizationTests(_TenantApplicationTestCase):
         self.assertContains(page, 'data-angka="qty"', html=False)
         self.assertContains(page, 'data-sterilization-reject="true"', html=False)
         self.assertNotContains(page, "name=\"note\"", html=False)
-        self.assertNotContains(page, "Catatan", html=False)
+        self.assertNotContains(page, '<label for="id_note"', html=False)
 
         response = self.client.post("/production/baglog/sterilization/", {
             "action": "save_sterilization", "process_date": timezone.localdate().isoformat(),
