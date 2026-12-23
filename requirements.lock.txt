@@ -34,7 +34,7 @@ google-api-core[grpc]==2.46.2  # via firebase-admin, google-cloud-core, google-c
 google-auth==2.63.7       # via google-api-core, google-cloud-core, google-cloud-firestore, google-cloud-storage
 google-cloud-core==2.9.2  # via google-cloud-firestore, google-cloud-storage
 google-cloud-firestore==2.34.3  # via firebase-admin
-google-cloud-storage==3.18.1  # via firebase-admin
+google-cloud-storage==3.18.2  # via firebase-admin
 google-crc32c==1.9.1      # via google-cloud-storage, google-resumable-media
 google-resumable-media==2.11.1  # via google-cloud-storage
 googleapis-common-protos==1.76.0  # via google-api-core, grpcio-status
